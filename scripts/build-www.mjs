@@ -30,5 +30,6 @@ const html = strip(readFileSync(join(root, 'index.html'), 'utf8'))
 writeFileSync(join(out, 'index.html'), html);
 writeFileSync(join(out, 'app.css'), readFileSync(join(root, 'app.css')));
 cpSync(join(root, 'icons'), join(out, 'icons'), { recursive: true });
+writeFileSync(join(out, 'version.json'), readFileSync(join(root, 'version.json')));   // запасной источник «что нового» без сети
 rmSync(tmp, { recursive: true, force: true });
 console.log('www/ готова');

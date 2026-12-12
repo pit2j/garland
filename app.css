@@ -76,3 +76,15 @@ h3 { font-size: 14px; margin: 14px 0 4px; color: var(--dim); font-weight: 600; }
 .meter .beat.on { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
 details.sub { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
 details.sub summary { font-weight: 600; color: var(--dim); }
+
+.update { background: #2a2111; border: 1px solid var(--acc); border-radius: 14px; padding: 12px 14px; margin: 10px 0; }
+.update ul, #newsBody ul { margin: 6px 0 8px; padding-left: 20px; }
+.update li, #newsBody li { margin: 2px 0; }
+.btnlink { display: inline-flex; align-items: center; min-height: 38px; padding: 6px 12px; border-radius: 10px;
+  background: var(--acc); color: #000; font-weight: 600; text-decoration: none; font-size: 15px; }
+button.primary { background: var(--acc); color: #000; border-color: var(--acc); font-weight: 600; }
+dialog { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 16px; max-width: min(92vw, 480px); padding: 16px; }
+dialog::backdrop { background: #000a; }
+#newsBody h3 { margin: 10px 0 2px; color: var(--text); }
+
+[hidden] { display: none !important; }

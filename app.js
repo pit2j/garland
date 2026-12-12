@@ -1,11 +1,12 @@
 // Светляк — пульт для гирлянды MELK-OA10.
 // Команды выбраны по проверке на гирлянде (docs/protocol.md): питание A, цвет A, яркость A100.
 
-import { MelkDevice } from './src/ble.js?v=8';
-import * as M from './src/melk.js?v=8';
-import { Transition, hexToRgb, rgbToHex } from './src/animate.js?v=8';
-import { MicAnalyser } from './src/audio.js?v=8';
-import { MusicEngine, MUSIC_DEFAULTS, MUSIC_SCHEMA, MODES } from './src/music.js?v=8';
+import { MelkDevice } from './src/ble.js?v=9';
+import * as M from './src/melk.js?v=9';
+import { Transition, hexToRgb, rgbToHex } from './src/animate.js?v=9';
+import { MicAnalyser } from './src/audio.js?v=9';
+import { notesBetween, parseApkVersion } from './src/update.js?v=9';
+import { MusicEngine, MUSIC_DEFAULTS, MUSIC_SCHEMA, MODES } from './src/music.js?v=9';
 
 const $ = (id) => document.getElementById(id);
 const STATE_KEY = 'svetlyak.state.v1';
@@ -554,6 +555,95 @@ $('presetSave').onclick = () => {
   presets.push({ id: Date.now(), name: name.trim().slice(0, 40), ...snapshot() });
   savePresets(); renderPresets();
 };
+
+
+// ---- Обновления -----------------------------------------------------------------------------
+// APP_VERSION правит scripts/release.mjs. Новая версия приложения объявляется в version.json на сайте.
+const APP_VERSION = 9;
+const VERSION_URL = 'https://pit2j.github.io/garland/version.json';
+const RELEASE_API = 'https://api.github.com/repos/pit2j/garland/releases/tags/apk-latest';
+const IS_APK = !!(globalThis.Capacitor && globalThis.Capacitor.isNativePlatform && globalThis.Capacitor.isNativePlatform());
+const SEEN_KEY = 'svetlyak.seen.v1', DISMISSED_KEY = 'svetlyak.dismissed.v1';
+let versionInfo = null, lastUpdateCheck = 0, apkRetry = null;
+
+async function fetchJson(url, ms = 8000) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(url, { cache: 'no-store', signal: ctl.signal });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return await r.json();
+  } finally { clearTimeout(timer); }
+}
+
+function notesHtml(entries) {
+  return entries.map((h) => `<h3>Версия ${h.v}</h3><ul>${h.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`).join('');
+}
+function esc(t) { return String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+async function checkForUpdates() {
+  lastUpdateCheck = Date.now();
+  let info;
+  try { info = await fetchJson(`${VERSION_URL}?t=${Date.now()}`); }
+  catch { try { info = await fetchJson(`version.json?t=${Date.now()}`); } catch (e) { log(`Проверка обновлений: ${e.message}`); return; } }
+  versionInfo = info;
+  showWhatsNew(false);
+  if (!(info.version > APP_VERSION)) { $('updateBar').hidden = true; return; }
+  if (Number(localStorage.getItem(DISMISSED_KEY)) >= info.version) return;
+
+  const bar = $('updateBar');
+  $('updateTitle').textContent = `Вышла версия ${info.version}`;
+  $('updateNotes').innerHTML = notesBetween(info.history, APP_VERSION, info.version)
+    .flatMap((h) => h.notes).map((n) => `<li>${esc(n)}</li>`).join('');
+  $('updateGo').hidden = IS_APK;
+  $('updateApk').hidden = true;
+  bar.hidden = false;
+
+  if (IS_APK) {
+    // APK собирается на GitHub несколько минут после выхода версии: пока релиз старый, ждём.
+    let apkVersion = 0;
+    try { apkVersion = parseApkVersion((await fetchJson(RELEASE_API)).name); } catch (e) { log(`Релиз APK: ${e.message}`); }
+    if (apkVersion >= info.version) {
+      $('updateApk').href = info.apk; $('updateApk').hidden = false;
+    } else {
+      $('updateTitle').textContent = `Вышла версия ${info.version}, APK ещё собирается`;
+      clearTimeout(apkRetry); apkRetry = setTimeout(checkForUpdates, 120000);
+    }
+  }
+}
+
+// «Что нового»: после обновления один раз; по кнопке в подвале (force) — последние версии.
+function showWhatsNew(force) {
+  if (!versionInfo) return;
+  let entries;
+  if (force) entries = versionInfo.history.slice(0, 5);
+  else {
+    const seen = localStorage.getItem(SEEN_KEY);
+    const from = seen === null ? APP_VERSION - 1 : Number(seen);   // первый запуск: заметки текущей версии
+    if (from >= APP_VERSION) return;
+    entries = notesBetween(versionInfo.history, from, APP_VERSION);
+  }
+  if (!entries.length) { if (force) toast('Список изменений пуст'); localStorage.setItem(SEEN_KEY, String(APP_VERSION)); return; }
+  $('newsTitle').textContent = force ? 'Что нового' : `Светляк обновлён до версии ${APP_VERSION}`;
+  $('newsBody').innerHTML = notesHtml(entries);
+  if (!$('whatsNew').open) $('whatsNew').showModal();
+  localStorage.setItem(SEEN_KEY, String(APP_VERSION));
+}
+
+$('newsClose').onclick = () => $('whatsNew').close();
+$('showNews').onclick = (e) => { e.preventDefault(); if (versionInfo) showWhatsNew(true); else checkForUpdates().then(() => showWhatsNew(true)); };
+$('updateLater').onclick = () => {
+  localStorage.setItem(DISMISSED_KEY, String(versionInfo ? versionInfo.version : APP_VERSION));
+  $('updateBar').hidden = true;
+};
+// Браузер: открыть страницу по новому адресу, чтобы обойти кэш GitHub Pages и подхватить свежие файлы.
+$('updateGo').onclick = () => { location.replace(`${location.pathname}?v=${versionInfo.version}&t=${Date.now()}`); };
+
+setTimeout(checkForUpdates, 1500);
+setInterval(() => { if (document.visibilityState === 'visible') checkForUpdates(); }, 30 * 60 * 1000);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && Date.now() - lastUpdateCheck > 5 * 60 * 1000) checkForUpdates();
+});
 
 // ---- Интерфейс ------------------------------------------------------------------------
 function setPressed(btn, on, label) { btn.setAttribute('aria-pressed', String(on)); if (label) btn.textContent = label; }

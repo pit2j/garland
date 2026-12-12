@@ -13,6 +13,7 @@ on:
       - 'icons/**'
       - 'assets/**'
       - 'scripts/**'
+      - 'version.json'
       - 'package.json'
       - 'package-lock.json'
       - 'capacitor.config.json'
@@ -65,7 +66,8 @@ jobs:
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk svetlyak.apk
           gh release delete apk-latest --cleanup-tag --yes || true
+          VERSION=$(node -p "JSON.parse(require('fs').readFileSync('version.json','utf8')).version")
           gh release create apk-latest svetlyak.apk \
-            --title "Светляк (APK)" \
+            --title "Светляк v${VERSION}" \
             --notes "Отладочная сборка из коммита ${GITHUB_SHA::7}. Установка: скачать svetlyak.apk на телефон и открыть (разрешить установку из этого источника)." \
             --target "$GITHUB_SHA"

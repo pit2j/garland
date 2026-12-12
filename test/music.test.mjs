@@ -129,3 +129,13 @@ test('hsv и команды микрофона гирлянды', () => {
   assert.equal(M.toHex(M.mic.on(false)), '7E 07 07 00 FF FF FF 00 EF');
   assert.equal(M.toHex(M.mic.sens(127)), '7E 07 06 7F FF FF FF 00 EF');
 });
+
+import { notesBetween, parseApkVersion } from '../src/update.js';
+test('обновления: заметки между версиями и номер версии релиза', () => {
+  const h = [{ v: 9, notes: ['a'] }, { v: 8, notes: ['b'] }, { v: 7, notes: ['c'] }];
+  assert.deepEqual(notesBetween(h, 7, 9).map((x) => x.v), [9, 8]);
+  assert.deepEqual(notesBetween(h, 9, 9), []);
+  assert.deepEqual(notesBetween(undefined, 0, 9), []);
+  assert.equal(parseApkVersion('Светляк v12'), 12);
+  assert.equal(parseApkVersion('Светляк (APK)'), 0);
+});
