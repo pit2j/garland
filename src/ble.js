@@ -2,7 +2,7 @@
 // Без спаривания (bond): подключение идёт к GATT напрямую, системное спаривание
 // не нужно и делать его нельзя (после него связь рвалась).
 
-import { SERVICE, WRITE_CHAR, NOTIFY_CHAR, NAME_PREFIX, toHex } from './melk.js?v=11';
+import { SERVICE, WRITE_CHAR, NOTIFY_CHAR, NAME_PREFIX, toHex } from './melk.js?v=12';
 
 const isNative = () => !!(globalThis.Capacitor && globalThis.Capacitor.isNativePlatform && globalThis.Capacitor.isNativePlatform());
 const LAST_KEY = 'svetlyak.lastDevice.v1';        // адрес гирлянды, чтобы подключаться без поиска
@@ -26,7 +26,8 @@ export class MelkDevice extends EventTarget {
     this.lastWrite = 0;
     this._manualDisconnect = false;
     this._onDisconnected = this._onDisconnected.bind(this);
-    this.keepAliveMs = 15000;          // после стольких мс тишины читаем FFF3, чтобы связь не рвалась
+    this.keepAliveMs = 10000;          // после стольких мс тишины шлём безвредный пакет, чтобы связь не рвалась
+    this.keepAlivePacket = null;       // повтор последней команды питания (её повтор ничего не меняет)
     this._keepAliveTimer = null;
     this.native = isNative();
     this._nativeUp = false;            // APK: есть ли связь
@@ -39,7 +40,12 @@ export class MelkDevice extends EventTarget {
       if (!this.connected || this.busy || this.queue.length) return;
       if (performance.now() - this.lastWrite < this.keepAliveMs) return;
       this.lastWrite = performance.now();
-      try { await this._read(); } catch { /* обрыв обработает gattserverdisconnected */ }
+      // Чтение FFF3 контроллер не считает признаком жизни: связь рвалась через ~30–40 с тишины.
+      // Поэтому по возможности пишем: повтор последней команды питания состояние не меняет.
+      try {
+        if (this.keepAlivePacket) await this.writeNow(this.keepAlivePacket, 'noResponse');
+        else await this._read();
+      } catch { /* обрыв обработает gattserverdisconnected */ }
     }, 3000);
   }
 

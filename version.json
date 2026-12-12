@@ -1,7 +1,14 @@
 {
-  "version": 11,
+  "version": 12,
   "apk": "https://github.com/pit2j/garland/releases/download/apk-latest/svetlyak.apk",
   "history": [
+    {
+      "v": 12,
+      "date": "2026-12-12",
+      "notes": [
+        "Связь с гирляндой больше не рвётся через 30–40 секунд тишины: приложение раз в 10 секунд повторяет безвредную команду питания"
+      ]
+    },
     {
       "v": 11,
       "date": "2026-12-12",
