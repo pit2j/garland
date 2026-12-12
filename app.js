@@ -1,0 +1,349 @@
+// Светляк — пульт для гирлянды MELK-OA10.
+// Команды выбраны по проверке на гирлянде (docs/protocol.md): питание A, цвет A, яркость A100.
+
+import { MelkDevice } from './src/ble.js';
+import * as M from './src/melk.js';
+import { Transition, hexToRgb, rgbToHex } from './src/animate.js';
+
+const $ = (id) => document.getElementById(id);
+const STATE_KEY = 'svetlyak.state.v1';
+const PRESETS_KEY = 'svetlyak.presets.v1';
+
+const SWATCHES = ['#ff0000', '#ff6a00', '#ffb000', '#ffffff', '#00ff40', '#00c8ff', '#0030ff', '#b000ff'];
+const NIGHT_TONES = [
+  { id: 'candle', name: 'Свеча', color: '#ff5a00' },
+  { id: 'amber', name: 'Янтарь', color: '#ff8c14' },
+  { id: 'ember', name: 'Угли', color: '#ff2800' },
+  { id: 'moon', name: 'Луна', color: '#ffb46e' },
+];
+
+// ---- Состояние --------------------------------------------------------------
+const defaults = {
+  power: true,
+  mode: 'color',                       // color | night | flow | fire
+  color: '#ff6a00',
+  brightness: 80,
+  night: { tone: 'candle', brightness: 8 },
+  flow: { colors: ['#ff0000', '#ff6a00', '#ffb000', '#ff6a00'], fade: 3, hold: 1 },
+  fire: { fx: 0, variant: 'app', speed: 50, color: '#ff6a00' },
+};
+const state = load(STATE_KEY, defaults);
+let presets = load(PRESETS_KEY, []);
+
+function load(key, fallback) {
+  try {
+    const v = JSON.parse(localStorage.getItem(key));
+    if (v === null || v === undefined) return structuredClone(fallback);
+    return Array.isArray(fallback) ? v : deepMerge(structuredClone(fallback), v);
+  } catch { return structuredClone(fallback); }
+}
+function deepMerge(base, extra) {
+  for (const [k, v] of Object.entries(extra || {})) {
+    base[k] = v && typeof v === 'object' && !Array.isArray(v) && base[k] && typeof base[k] === 'object'
+      ? deepMerge(base[k], v) : v;
+  }
+  return base;
+}
+const saveState = () => localStorage.setItem(STATE_KEY, JSON.stringify(state));
+const savePresets = () => localStorage.setItem(PRESETS_KEY, JSON.stringify(presets));
+
+// ---- BLE ----------------------------------------------------------------------
+const dev = new MelkDevice({ minIntervalMs: 60, writeMode: 'noResponse' });
+const flow = new Transition((rgb) => { send(M.color.A(...rgb), 'color'); setGlow(rgbToHex(rgb)); });
+
+dev.addEventListener('log', (e) => log(e.detail.text, e.detail.kind));
+dev.addEventListener('state', (e) => {
+  const s = e.detail;
+  const text = { connected: `Подключено: ${dev.device?.name?.replace(/\s+/g, ' ') || 'гирлянда'}`,
+    connecting: 'Подключение…', disconnected: 'Нет связи' }[s] || s;
+  $('statusLine').textContent = text;
+  $('statusLine').className = 'status ' + s;
+  $('btnConnect').textContent = s === 'connected' ? 'Отключить' : 'Подключить';
+  $('btnConnect').classList.toggle('connected', s === 'connected');
+});
+
+let warnedOffline = false;
+function send(bytes, key) {
+  if (!dev.connected) {
+    if (!warnedOffline) { toast('Нет связи с гирляндой: нажмите «Подключить»'); warnedOffline = true; }
+    return;
+  }
+  warnedOffline = false;
+  dev.send(bytes, key);
+}
+
+if (!MelkDevice.supported()) $('unsupported').hidden = false;
+
+$('btnConnect').onclick = async () => {
+  if (dev.connected) { dev.disconnect(); return; }
+  try {
+    if (dev.device) await dev.connect(); else await dev.request();
+  } catch (e) {
+    if (e.name === 'NotFoundError') return;           // пользователь закрыл выбор устройства
+    log(`Ошибка: ${e.message}`, 'err');
+    toast(`Не удалось подключиться: ${e.message}`);
+    // выбранное устройство могло пропасть — в следующий раз покажем выбор заново
+    if (dev.device && !dev.connected) dev.device = null;
+  }
+};
+
+// ---- Отправка состояния -----------------------------------------------------
+function stopAnimations() {
+  flow.stop();
+  setPressed($('btnFlow'), false, 'Запустить');
+  setPressed($('btnFire'), false, 'Запустить');
+}
+
+function applyColor() {
+  send(M.color.A(...hexToRgb(state.color)), 'color');
+  send(M.brightness.A100(state.brightness), 'brightness');
+  setGlow(state.color);
+}
+
+function applyNight() {
+  const tone = NIGHT_TONES.find((t) => t.id === state.night.tone) || NIGHT_TONES[0];
+  send(M.color.A(...hexToRgb(tone.color)), 'color');
+  send(M.brightness.A100(state.night.brightness), 'brightness');
+  setGlow(tone.color);
+}
+
+function startFlow() {
+  if (state.flow.colors.length < 2) { toast('Добавьте хотя бы два цвета'); return false; }
+  send(M.brightness.A100(state.brightness), 'brightness');
+  flow.start({ colors: state.flow.colors, fade: state.flow.fade, hold: state.flow.hold });
+  setPressed($('btnFlow'), true, 'Стоп');
+  return true;
+}
+
+function startFire() {
+  const f = state.fire;
+  send(M.effect[f.variant](f.fx));
+  send(M.speed.A100(f.speed), 'speed');
+  send(M.color.A(...hexToRgb(f.color)), 'color');
+  send(M.brightness.A100(state.brightness), 'brightness');
+  setPressed($('btnFire'), true, 'Стоп');
+  setGlow(f.color);
+}
+
+function setMode(mode) {
+  stopAnimations();
+  state.mode = mode;
+  setPressed($('btnNight'), mode === 'night', mode === 'night' ? 'Вкл' : 'Выкл');
+  if (state.power === false) setPower(true);
+  if (mode === 'color') applyColor();
+  if (mode === 'night') applyNight();
+  if (mode === 'flow' && !startFlow()) { state.mode = 'color'; applyColor(); }
+  if (mode === 'fire') startFire();
+  saveState();
+}
+
+function setPower(on) {
+  state.power = on;
+  if (!on) stopAnimations();
+  send(M.power.A(on), 'power');
+  setPressed($('btnPower'), on, on ? 'Вкл' : 'Выкл');
+  $('glow').classList.toggle('off', !on);
+  saveState();
+}
+
+// ---- Питание, цвет, яркость ---------------------------------------------------
+$('btnPower').onclick = () => {
+  const on = !state.power;
+  setPower(on);
+  if (on && state.mode === 'flow') startFlow();
+  if (on && state.mode === 'fire') startFire();
+};
+
+for (const hex of SWATCHES) {
+  const b = document.createElement('button');
+  b.className = 'swatch';
+  b.style.background = hex;
+  b.setAttribute('aria-label', hex);
+  b.onclick = () => { state.color = hex; $('colorPick').value = hex; setMode('color'); };
+  $('swatches').appendChild(b);
+}
+$('colorPick').oninput = (e) => {
+  state.color = e.target.value;
+  if (state.mode !== 'color') setMode('color');
+  else { send(M.color.A(...hexToRgb(state.color)), 'color'); setGlow(state.color); saveState(); }
+};
+$('brRange').oninput = (e) => {
+  state.brightness = +e.target.value;
+  $('brVal').textContent = state.brightness;
+  if (state.mode !== 'night') send(M.brightness.A100(state.brightness), 'brightness');
+  saveState();
+};
+
+// ---- Ночной режим ---------------------------------------------------------------
+for (const t of NIGHT_TONES) {
+  const b = document.createElement('button');
+  b.className = 'tone small';
+  b.dataset.tone = t.id;
+  b.innerHTML = `<span class="chip" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${t.color};margin-right:6px"></span>${t.name}`;
+  b.onclick = () => { state.night.tone = t.id; renderTones(); setMode('night'); };
+  $('nightTones').appendChild(b);
+}
+function renderTones() {
+  for (const b of $('nightTones').children) b.setAttribute('aria-pressed', String(b.dataset.tone === state.night.tone));
+}
+$('btnNight').onclick = () => setMode(state.mode === 'night' ? 'color' : 'night');
+$('nightBr').oninput = (e) => {
+  state.night.brightness = +e.target.value;
+  $('nightBrVal').textContent = state.night.brightness;
+  if (state.mode === 'night') send(M.brightness.A100(state.night.brightness), 'brightness');
+  saveState();
+};
+
+// ---- Переливы ---------------------------------------------------------------------
+function renderFlowColors() {
+  const box = $('flowColors');
+  box.innerHTML = '';
+  state.flow.colors.forEach((hex, i) => {
+    const item = document.createElement('div');
+    item.className = 'flow-item';
+    item.innerHTML = `<input type="color" value="${hex}" aria-label="Цвет ${i + 1}"><button class="del" aria-label="Убрать">×</button>`;
+    item.querySelector('input').onchange = (e) => { state.flow.colors[i] = e.target.value; flowChanged(); };
+    item.querySelector('.del').onclick = () => {
+      if (state.flow.colors.length <= 2) { toast('Нужно хотя бы два цвета'); return; }
+      state.flow.colors.splice(i, 1); renderFlowColors(); flowChanged();
+    };
+    box.appendChild(item);
+  });
+}
+function flowChanged() {
+  saveState();
+  if (state.mode === 'flow' && flow.running) startFlow();
+}
+$('flowAdd').onclick = () => {
+  if (state.flow.colors.length >= 12) { toast('Не больше 12 цветов'); return; }
+  state.flow.colors.push(state.flow.colors.at(-1) || '#ffffff');
+  renderFlowColors(); flowChanged();
+};
+$('fadeRange').oninput = (e) => { state.flow.fade = +e.target.value; $('fadeVal').textContent = state.flow.fade; };
+$('fadeRange').onchange = flowChanged;
+$('holdRange').oninput = (e) => { state.flow.hold = +e.target.value; $('holdVal').textContent = state.flow.hold; };
+$('holdRange').onchange = flowChanged;
+$('btnFlow').onclick = () => setMode(flow.running ? 'color' : 'flow');
+
+// ---- Огонёк -------------------------------------------------------------------------
+$('fireFx').onchange = (e) => {
+  state.fire.fx = Math.max(0, Math.min(212, Math.round(+e.target.value || 0)));
+  e.target.value = state.fire.fx;
+  saveState();
+  if (state.mode === 'fire') startFire();
+};
+$('fireVariant').onchange = (e) => { state.fire.variant = e.target.value; saveState(); if (state.mode === 'fire') startFire(); };
+$('fireColor').oninput = (e) => {
+  state.fire.color = e.target.value; saveState();
+  if (state.mode === 'fire') { send(M.color.A(...hexToRgb(state.fire.color)), 'color'); setGlow(state.fire.color); }
+};
+$('fireSpeed').oninput = (e) => {
+  state.fire.speed = +e.target.value; $('fireSpVal').textContent = state.fire.speed; saveState();
+  if (state.mode === 'fire') send(M.speed.A100(state.fire.speed), 'speed');
+};
+$('btnFire').onclick = () => setMode(state.mode === 'fire' ? 'color' : 'fire');
+
+// ---- Пресеты --------------------------------------------------------------------------
+const MODE_NAMES = { color: 'Цвет', night: 'Ночь', flow: 'Переливы', fire: 'Огонёк' };
+
+function snapshot() {
+  const s = { mode: state.mode, brightness: state.brightness };
+  if (state.mode === 'color') s.color = state.color;
+  if (state.mode === 'night') s.night = { ...state.night };
+  if (state.mode === 'flow') s.flow = structuredClone(state.flow);
+  if (state.mode === 'fire') s.fire = { ...state.fire };
+  return s;
+}
+
+function presetChip(p) {
+  if (p.mode === 'flow') return `linear-gradient(135deg, ${p.flow.colors.join(', ')})`;
+  if (p.mode === 'night') return (NIGHT_TONES.find((t) => t.id === p.night.tone) || NIGHT_TONES[0]).color;
+  if (p.mode === 'fire') return p.fire.color;
+  return p.color;
+}
+
+function renderPresets() {
+  const list = $('presetList');
+  list.innerHTML = '';
+  if (!presets.length) { list.innerHTML = '<li class="empty">Пока пусто. Настройте свет и нажмите «Сохранить текущее».</li>'; return; }
+  presets.forEach((p, i) => {
+    const li = document.createElement('li');
+    li.innerHTML = `<button class="name"><span class="chip"></span><span></span></button>
+      <button class="small" data-act="rename" aria-label="Переименовать">✎</button>
+      <button class="small" data-act="del" aria-label="Удалить">🗑</button>`;
+    li.querySelector('.chip').style.background = presetChip(p);
+    li.querySelector('.name span:last-child').textContent = `${p.name} · ${MODE_NAMES[p.mode] || p.mode}`;
+    li.querySelector('.name').onclick = () => applyPreset(p);
+    li.querySelector('[data-act=rename]').onclick = () => {
+      const name = prompt('Новое название', p.name);
+      if (name && name.trim()) { presets[i].name = name.trim().slice(0, 40); savePresets(); renderPresets(); }
+    };
+    li.querySelector('[data-act=del]').onclick = () => {
+      if (confirm(`Удалить «${p.name}»?`)) { presets.splice(i, 1); savePresets(); renderPresets(); }
+    };
+    list.appendChild(li);
+  });
+}
+
+function applyPreset(p) {
+  if (p.brightness) state.brightness = p.brightness;
+  if (p.color) state.color = p.color;
+  if (p.night) state.night = { ...state.night, ...p.night };
+  if (p.flow) state.flow = structuredClone(p.flow);
+  if (p.fire) state.fire = { ...state.fire, ...p.fire };
+  syncUi();
+  setMode(p.mode);
+  toast(`Пресет «${p.name}»`);
+}
+
+$('presetSave').onclick = () => {
+  const name = prompt('Название пресета', `${MODE_NAMES[state.mode]} ${presets.length + 1}`);
+  if (!name || !name.trim()) return;
+  presets.push({ id: Date.now(), name: name.trim().slice(0, 40), ...snapshot() });
+  savePresets(); renderPresets();
+};
+
+// ---- Интерфейс ------------------------------------------------------------------------
+function setPressed(btn, on, label) { btn.setAttribute('aria-pressed', String(on)); if (label) btn.textContent = label; }
+
+function setGlow(hex) { document.documentElement.style.setProperty('--glow', hex); }
+
+function syncUi() {
+  $('colorPick').value = state.color;
+  $('brRange').value = state.brightness; $('brVal').textContent = state.brightness;
+  $('nightBr').value = state.night.brightness; $('nightBrVal').textContent = state.night.brightness;
+  $('fadeRange').value = state.flow.fade; $('fadeVal').textContent = state.flow.fade;
+  $('holdRange').value = state.flow.hold; $('holdVal').textContent = state.flow.hold;
+  $('fireFx').value = state.fire.fx; $('fireVariant').value = state.fire.variant;
+  $('fireColor').value = state.fire.color;
+  $('fireSpeed').value = state.fire.speed; $('fireSpVal').textContent = state.fire.speed;
+  setPressed($('btnPower'), state.power, state.power ? 'Вкл' : 'Выкл');
+  setPressed($('btnNight'), state.mode === 'night', state.mode === 'night' ? 'Вкл' : 'Выкл');
+  $('glow').classList.toggle('off', !state.power);
+  renderTones(); renderFlowColors();
+  setGlow(state.mode === 'night' ? (NIGHT_TONES.find((t) => t.id === state.night.tone) || NIGHT_TONES[0]).color
+    : state.mode === 'fire' ? state.fire.color : state.color);
+}
+
+let toastTimer;
+function toast(text) {
+  const t = $('toast');
+  t.textContent = text; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 2500);
+}
+
+const logLines = [];
+function log(text, kind = 'info') {
+  const line = `${new Date().toLocaleTimeString('ru-RU')} ${text}`;
+  logLines.push(line);
+  if (logLines.length > 300) { logLines.shift(); $('log').firstChild?.remove(); }
+  const el = document.createElement('div');
+  el.className = kind; el.textContent = line;
+  $('log').appendChild(el);
+  $('log').scrollTop = $('log').scrollHeight;
+}
+
+// После загрузки страницы анимации не идут: режим «переливы/огонёк» возобновляется кнопкой.
+if (state.mode === 'flow' || state.mode === 'fire') state.mode = 'color';
+syncUi();
+renderPresets();

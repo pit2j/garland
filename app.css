@@ -1,0 +1,69 @@
+:root {
+  color-scheme: dark;
+  --bg: #0b0b0f; --card: #17171c; --line: #2a2a31; --text: #f2f2f2; --dim: #9a9aa3;
+  --acc: #ff9f0a; --ok: #30d158; --bad: #ff453a; --glow: #ff6a00;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0 auto; max-width: 560px; background: var(--bg); color: var(--text);
+  font: 16px/1.4 system-ui, sans-serif; padding: 12px 12px calc(24px + env(safe-area-inset-bottom));
+}
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 17px; margin: 0 0 8px; }
+.top { display: flex; align-items: center; justify-content: space-between; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.dot {
+  width: 18px; height: 18px; border-radius: 50%; background: var(--glow);
+  box-shadow: 0 0 12px 3px var(--glow); transition: background .2s, box-shadow .2s;
+}
+.dot.off { background: #333; box-shadow: none; }
+.status { color: var(--dim); margin: 6px 0 4px; font-size: 14px; }
+.status.connected { color: var(--ok); } .status.connecting { color: var(--acc); }
+.warn { color: var(--acc); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 10px 0; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.between { justify-content: space-between; }
+.hint { color: var(--dim); font-size: 13px; margin: 6px 0 0; }
+button {
+  font: inherit; color: var(--text); background: #26262d; border: 1px solid #3a3a42;
+  border-radius: 10px; padding: 10px 14px; min-height: 44px;
+}
+button:active { filter: brightness(1.3); }
+button.small { min-height: 38px; padding: 6px 12px; font-size: 15px; }
+.connect { background: var(--acc); color: #000; border-color: var(--acc); font-weight: 600; }
+.connect.connected { background: #26262d; color: var(--text); border-color: #3a3a42; }
+.power, .toggle { min-width: 110px; font-weight: 600; }
+.power[aria-pressed="true"], .toggle[aria-pressed="true"] { background: var(--acc); color: #000; border-color: var(--acc); }
+input[type=color] { width: 56px; height: 56px; border: 0; padding: 0; background: none; border-radius: 12px; }
+input[type=range] { width: 100%; accent-color: var(--acc); height: 32px; }
+input[type=number], select, input[type=text] {
+  font: inherit; background: #000; color: var(--text); border: 1px solid #3a3a42; border-radius: 8px; padding: 8px;
+}
+.num { width: 80px; }
+.slider { display: block; margin-top: 10px; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.swatch { width: 38px; height: 38px; min-height: 0; border-radius: 50%; padding: 0; border: 2px solid #0008; }
+.tone { min-height: 38px; }
+.tone[aria-pressed="true"] { outline: 2px solid var(--acc); }
+.flow-colors { display: flex; flex-wrap: wrap; gap: 10px; }
+.flow-item { position: relative; }
+.flow-item input[type=color] { width: 48px; height: 48px; }
+.flow-item .del {
+  position: absolute; top: -8px; right: -8px; width: 24px; height: 24px; min-height: 0;
+  padding: 0; border-radius: 50%; font-size: 14px; line-height: 1;
+}
+.presets { list-style: none; margin: 8px 0 0; padding: 0; }
+.presets li { display: flex; align-items: center; gap: 6px; padding: 6px 0; border-top: 1px solid var(--line); }
+.presets li:first-child { border-top: 0; }
+.presets .name { flex: 1; text-align: left; background: none; border: 0; padding: 8px 4px; display: flex; align-items: center; gap: 10px; }
+.presets .chip { width: 22px; height: 22px; border-radius: 50%; flex: none; }
+.presets .empty { color: var(--dim); }
+details summary { cursor: pointer; font-weight: 600; }
+#log { white-space: pre-wrap; font: 11.5px/1.35 ui-monospace, Menlo, monospace; max-height: 40vh; overflow: auto; margin: 8px 0 0; }
+#log .tx { color: #8ecbff; } #log .rx { color: var(--ok); } #log .err { color: var(--bad); }
+footer { text-align: center; color: var(--dim); font-size: 13px; margin-top: 16px; }
+footer a { color: var(--dim); }
+.toast {
+  position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  background: #333; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; max-width: 90vw;
+}
