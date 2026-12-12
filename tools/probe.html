@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111111">
+<title>Зонд MELK-OA10</title>
+<style>
+  :root { color-scheme: dark; --bg:#111; --card:#1c1c1e; --line:#333; --text:#eee; --dim:#999; --acc:#ff9f0a; --ok:#30d158; --bad:#ff453a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 system-ui, sans-serif; padding:12px 12px 40vh; max-width:720px; margin-inline:auto; }
+  h1 { font-size:20px; margin:4px 0 8px; }
+  h2 { font-size:16px; margin:0 0 6px; }
+  p.hint { color:var(--dim); margin:4px 0 8px; font-size:13px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin:10px 0; }
+  button { background:#2c2c2e; color:var(--text); border:1px solid #444; border-radius:8px; padding:9px 12px; font:inherit; margin:3px 2px; min-height:40px; }
+  button:active { background:#3a3a3c; }
+  button.primary { background:var(--acc); color:#000; border-color:var(--acc); font-weight:600; }
+  button:disabled { opacity:.4; }
+  code, .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size:12.5px; }
+  .row { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
+  .step { border-top:1px solid var(--line); padding-top:8px; margin-top:8px; }
+  .step:first-of-type { border-top:0; margin-top:0; padding-top:0; }
+  .q { font-size:14px; margin:4px 0; }
+  .marks button { min-width:56px; }
+  .marks button.sel-yes { background:var(--ok); color:#000; }
+  .marks button.sel-no { background:var(--bad); color:#000; }
+  .marks button.sel-skip { background:#666; }
+  input[type=range] { width:100%; }
+  input[type=text], input[type=number], textarea, select { background:#000; color:var(--text); border:1px solid #444; border-radius:8px; padding:8px; font:inherit; }
+  input[type=color] { width:52px; height:40px; border:0; background:none; }
+  textarea { width:100%; min-height:44px; }
+  #status { font-weight:600; }
+  #status.connected { color:var(--ok); } #status.disconnected { color:var(--bad); } #status.connecting { color:var(--acc); }
+  #log { position:fixed; left:0; right:0; bottom:0; height:30vh; overflow:auto; background:#000; border-top:1px solid var(--line); padding:6px 10px; margin:0; white-space:pre-wrap; font-size:11.5px; }
+  #log .tx { color:#8ecbff; } #log .rx { color:var(--ok); } #log .err { color:var(--bad); }
+  .warn { color:var(--acc); }
+</style>
+</head>
+<body>
+<h1>Зонд MELK-OA10</h1>
+<p class="hint">Проверка протокола гирлянды. Перед началом закройте Lotus Lamp X и nRF Connect (контроллер держит только одно подключение). Гирлянду в настройках Bluetooth <b>не спаривать</b>.</p>
+<p id="unsupported" class="warn" hidden>Этот браузер не поддерживает Web Bluetooth. Откройте страницу в Chrome на Android.</p>
+
+<section>
+  <h2>0. Подключение</h2>
+  <div class="row">
+    <button class="primary" id="btnConnect">Подключить</button>
+    <button id="btnReconnect">Переподключить</button>
+    <button id="btnDisconnect">Отключить</button>
+    <span>Статус: <span id="status" class="disconnected">нет связи</span></span>
+  </div>
+  <div class="row">
+    <label>Способ записи:
+      <select id="writeMode">
+        <option value="auto">авто (без ответа, если можно)</option>
+        <option value="noResponse">без ответа</option>
+        <option value="withResponse">с ответом</option>
+      </select>
+    </label>
+  </div>
+  <p class="hint">После подключения в журнале внизу появится список характеристик и их свойств.</p>
+</section>
+
+<div id="steps"></div>
+
+<section>
+  <h2>Эффекты</h2>
+  <p class="hint">Встроенные эффекты, номера 0–212. Ищем бегущий огонёк, похожий на Meteor с пульта. Нажмите «отправить», потом листайте кнопками ± (отправляется тем же вариантом).</p>
+  <div class="row">
+    <label>Номер <input type="number" id="fxId" min="0" max="212" value="0" style="width:80px"></label>
+    <select id="fxVariant">
+      <option value="app">вариант app: 7E 07 03 id 03 …</option>
+      <option value="glow">вариант glow: 7E 07 03 id FF …</option>
+      <option value="elk">вариант elk: 7E 05 03 id 06 …</option>
+    </select>
+  </div>
+  <div class="row">
+    <button id="fxPrev">− 1</button><button class="primary" id="fxSend">отправить</button><button id="fxNext">+ 1</button>
+  </div>
+  <div class="row">
+    <label style="flex:1">Скорость эффекта <span id="spVal">50</span>
+      <input type="range" id="spRange" min="0" max="100" value="50"></label>
+    <select id="spVariant">
+      <option value="A100">0–100: 7E 04 02 v …</option>
+      <option value="A255">0–255: 7E 07 02 v …</option>
+    </select>
+  </div>
+  <label class="q">Заметки по эффектам (номера, что видно, берёт ли эффект цвет из шага 3):</label>
+  <textarea id="fxNotes" placeholder="например: 37 — бегущая точка, цвет берёт; 52 — метеор, цвет свой"></textarea>
+</section>
+
+<section>
+  <h2>Произвольный пакет</h2>
+  <div class="row">
+    <input type="text" id="rawHex" class="mono" style="flex:1" value="7E 07 05 03 FF 00 00 10 EF">
+    <button id="rawSend">отправить</button>
+  </div>
+  <div class="row">
+    <button id="btnRead">Прочитать FFF3</button>
+    <button id="btnQuery">Запрос состояния (7E 00 01 FA…)</button>
+  </div>
+</section>
+
+<section>
+  <h2>Отчёт</h2>
+  <p class="hint">Соберите отчёт и пришлите его мне целиком: результаты, заметки и последние строки журнала.</p>
+  <div class="row"><button class="primary" id="btnReport">Собрать отчёт</button><button id="btnCopy">Копировать</button></div>
+  <textarea id="report" class="mono" style="min-height:160px" readonly></textarea>
+</section>
+
+<pre id="log"></pre>
+
+<script type="module">
+import { MelkDevice } from '../src/ble.js';
+import * as M from '../src/melk.js';
+
+const $ = (id) => document.getElementById(id);
+const dev = new MelkDevice({ minIntervalMs: 60 });
+const logLines = [];
+
+function log(text, kind = 'info') {
+  const t = new Date().toLocaleTimeString('ru-RU');
+  const line = `${t} ${text}`;
+  logLines.push(line);
+  const el = document.createElement('div');
+  el.className = kind;
+  el.textContent = line;
+  $('log').appendChild(el);
+  $('log').scrollTop = $('log').scrollHeight;
+}
+dev.addEventListener('log', (e) => log(e.detail.text, e.detail.kind));
+dev.addEventListener('state', (e) => {
+  const names = { connected: 'подключено', connecting: 'подключение…', disconnected: 'нет связи' };
+  $('status').textContent = names[e.detail] || e.detail;
+  $('status').className = e.detail;
+});
+
+if (!MelkDevice.supported()) $('unsupported').hidden = false;
+
+async function guard(fn) { try { await fn(); } catch (e) { log(`Ошибка: ${e.message}`, 'err'); } }
+$('btnConnect').onclick = () => guard(() => dev.request());
+$('btnReconnect').onclick = () => guard(() => dev.connect());
+$('btnDisconnect').onclick = () => dev.disconnect();
+$('writeMode').onchange = (e) => { dev.writeMode = e.target.value; log(`Способ записи: ${e.target.selectedOptions[0].text}`); };
+
+// Отправка сразу, мимо очереди (для пошаговых тестов) или через очередь с ключом (для ползунков).
+const send = (bytes, key) => { if (!dev.connected) return log('Сначала подключитесь', 'err'); dev.send(bytes, key); };
+const sendMode = (bytes, mode) => guard(() => dev.writeNow(bytes, mode));
+
+// ---- Пошаговые тесты ----------------------------------------------------
+const results = {};
+const steps = [
+  { id: 'write', title: '1. Способ записи в FFF3',
+    hint: 'Один и тот же пакет «красный» (вариант A) двумя способами. Смотрите на гирлянду и в журнал (✗ — ошибка).',
+    buttons: [
+      ['красный, без ответа', () => sendMode(M.color.A(255, 0, 0), 'noResponse')],
+      ['зелёный, с ответом', () => sendMode(M.color.A(0, 255, 0), 'withResponse')],
+    ],
+    questions: [['write-noresp', 'Сработала запись без ответа (стало красным)?'], ['write-resp', 'Сработала запись с ответом (стало зелёным)?']] },
+  { id: 'powerA', title: '2a. Вкл/выкл, вариант A (Lotus Lamp X)',
+    buttons: [['выкл A', () => send(M.power.A(false))], ['вкл A', () => send(M.power.A(true))]],
+    questions: [['powerA', 'Вариант A выключает и включает?']] },
+  { id: 'powerB', title: '2b. Вкл/выкл, вариант B (elkbledom)',
+    buttons: [['выкл B', () => send(M.power.B(false))], ['вкл B', () => send(M.power.B(true))]],
+    questions: [['powerB', 'Вариант B выключает и включает?']] },
+  { id: 'colorA', title: '3a. Цвет, вариант A',
+    hint: 'Заодно проверяем порядок цветов («Заказ линии» = RGB): красная кнопка должна давать красный.',
+    buttons: [
+      ['красный', () => send(M.color.A(255, 0, 0))], ['зелёный', () => send(M.color.A(0, 255, 0))],
+      ['синий', () => send(M.color.A(0, 0, 255))], ['оранжевый', () => send(M.color.A(255, 80, 0))],
+      ['белый', () => send(M.color.A(255, 255, 255))],
+    ],
+    picker: 'A',
+    questions: [['colorA', 'Вариант A меняет цвет?'], ['colorOrder', 'Красный/зелёный/синий совпадают с кнопками?']] },
+  { id: 'colorB', title: '3b. Цвет, вариант B',
+    buttons: [['красный', () => send(M.color.B(255, 0, 0))], ['зелёный', () => send(M.color.B(0, 255, 0))], ['синий', () => send(M.color.B(0, 0, 255))]],
+    questions: [['colorB', 'Вариант B меняет цвет?']] },
+  { id: 'bright', title: '4. Яркость',
+    hint: 'Сначала включите любой цвет. Двигайте ползунок каждого варианта и смотрите, какой работает и где предел.',
+    sliders: [
+      ['A255', 'A (0–255, len 04)', 255, (v) => M.brightness.A255(v)],
+      ['A100', 'A (0–100, len 07)', 100, (v) => M.brightness.A100(v)],
+      ['B', 'B (0–100, elkbledom)', 100, (v) => M.brightness.B(v)],
+    ],
+    questions: [['brA255', 'Работает A 0–255?'], ['brA100', 'Работает A 0–100?'], ['brB', 'Работает B?'], ['brZero', 'Значение 0 гасит полностью?']] },
+  { id: 'hs', title: '5. Рукопожатие elkbledom (по желанию)',
+    hint: 'elkbledom шлёт эти короткие пакеты при подключении. Второй может выключить гирлянду. Нужно, только если шаги выше не сработали.',
+    buttons: [['7E 07 83', () => send(M.handshake[0])], ['7E 04 04', () => send(M.handshake[1])]],
+    questions: [['hs', 'Что-то изменилось после рукопожатия?']] },
+];
+
+function renderSteps() {
+  const box = $('steps');
+  const sec = document.createElement('section');
+  sec.innerHTML = '<h2>Тесты</h2><p class="hint">Нажмите кнопки шага, посмотрите на гирлянду и отметьте результат.</p>';
+  for (const s of steps) {
+    const d = document.createElement('div');
+    d.className = 'step';
+    d.innerHTML = `<h2>${s.title}</h2>${s.hint ? `<p class="hint">${s.hint}</p>` : ''}`;
+    if (s.buttons) {
+      const r = document.createElement('div'); r.className = 'row';
+      for (const [label, fn] of s.buttons) {
+        const b = document.createElement('button'); b.textContent = label; b.onclick = fn; r.appendChild(b);
+      }
+      d.appendChild(r);
+    }
+    if (s.picker) {
+      const r = document.createElement('div'); r.className = 'row';
+      r.innerHTML = '<label>Свой цвет: <input type="color" value="#ff6a00"></label>';
+      const inp = r.querySelector('input');
+      inp.oninput = () => send(M.color[s.picker](...M.hexToRgb(inp.value)), 'color' + s.picker);
+      d.appendChild(r);
+    }
+    for (const [key, label, max, build] of s.sliders || []) {
+      const wrap = document.createElement('label');
+      wrap.style.display = 'block';
+      wrap.innerHTML = `${label}: <span>${max}</span><input type="range" min="0" max="${max}" value="${max}">`;
+      const [val, range] = [wrap.querySelector('span'), wrap.querySelector('input')];
+      range.oninput = () => { val.textContent = range.value; send(build(+range.value), 'br' + key); };
+      d.appendChild(wrap);
+    }
+    for (const [qid, qtext] of s.questions) {
+      const q = document.createElement('div');
+      q.innerHTML = `<div class="q">${qtext}</div>`;
+      const marks = document.createElement('div'); marks.className = 'row marks';
+      for (const [v, label] of [['yes', 'да'], ['no', 'нет'], ['skip', 'не проверял']]) {
+        const b = document.createElement('button'); b.textContent = label;
+        b.onclick = () => {
+          results[qid] = { q: qtext, v: label };
+          marks.querySelectorAll('button').forEach((x) => (x.className = ''));
+          b.className = 'sel-' + v;
+        };
+        marks.appendChild(b);
+      }
+      q.appendChild(marks);
+      d.appendChild(q);
+    }
+    const note = document.createElement('input');
+    note.type = 'text'; note.placeholder = 'заметка (необязательно)'; note.style.width = '100%';
+    note.oninput = () => { results['note-' + s.id] = { q: `${s.title}: заметка`, v: note.value }; };
+    d.appendChild(note);
+    sec.appendChild(d);
+  }
+  box.appendChild(sec);
+}
+renderSteps();
+
+// ---- Эффекты ----
+const fxSend = () => {
+  const id = Math.max(0, Math.min(212, +$('fxId').value || 0));
+  $('fxId').value = id;
+  send(M.effect[$('fxVariant').value](id));
+};
+$('fxSend').onclick = fxSend;
+$('fxPrev').onclick = () => { $('fxId').value = Math.max(0, +$('fxId').value - 1); fxSend(); };
+$('fxNext').onclick = () => { $('fxId').value = Math.min(212, +$('fxId').value + 1); fxSend(); };
+$('spRange').oninput = () => { $('spVal').textContent = $('spRange').value; send(M.speed[$('spVariant').value](+$('spRange').value), 'speed'); };
+$('spVariant').onchange = () => {
+  const max = $('spVariant').value === 'A255' ? 255 : 100;
+  $('spRange').max = max;
+};
+
+// ---- Произвольное ----
+$('rawSend').onclick = () => guard(async () => send(M.parseHex($('rawHex').value)));
+$('btnRead').onclick = () => guard(() => dev.readWriteChar());
+$('btnQuery').onclick = () => send(M.query);
+
+// ---- Отчёт ----
+$('btnReport').onclick = () => {
+  const out = [];
+  out.push('# Отчёт зонда MELK-OA10', `Дата: ${new Date().toISOString()}`, `Устройство: ${dev.device?.name || '—'}`);
+  out.push(`Браузер: ${navigator.userAgent}`, '', '## Характеристики FFF0');
+  for (const c of dev.characteristics || []) out.push(`- ${c.short}: ${c.props.join(', ')}`);
+  out.push('', '## Результаты');
+  for (const r of Object.values(results)) if (r.v) out.push(`- ${r.q} — ${r.v}`);
+  out.push('', '## Эффекты', $('fxNotes').value || '—');
+  out.push('', '## Журнал (последние 80 строк)', ...logLines.slice(-80));
+  $('report').value = out.join('\n');
+};
+$('btnCopy').onclick = async () => {
+  if (!$('report').value) $('btnReport').onclick();
+  try { await navigator.clipboard.writeText($('report').value); log('Отчёт скопирован'); }
+  catch { $('report').select(); log('Скопируйте отчёт вручную (выделен)', 'err'); }
+};
+</script>
+</body>
+</html>
