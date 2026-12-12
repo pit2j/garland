@@ -5,7 +5,7 @@ import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 const root = new URL('..', import.meta.url).pathname;
 const dir = `${root}android/app/src/main/java/io/github/pit2j/svetlyak`;
 
-copyFileSync(`${root}native/android/ApkInstallerPlugin.java`, `${dir}/ApkInstallerPlugin.java`);
+copyFileSync(`${root}native/installer/ApkInstallerPlugin.java`, `${dir}/ApkInstallerPlugin.java`);
 
 const mainPath = `${dir}/MainActivity.java`;
 let main = readFileSync(mainPath, 'utf8');
