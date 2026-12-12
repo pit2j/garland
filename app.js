@@ -1,9 +1,9 @@
 // Светляк — пульт для гирлянды MELK-OA10.
 // Команды выбраны по проверке на гирлянде (docs/protocol.md): питание A, цвет A, яркость A100.
 
-import { MelkDevice } from './src/ble.js?v=5';
-import * as M from './src/melk.js?v=5';
-import { Transition, hexToRgb, rgbToHex } from './src/animate.js?v=5';
+import { MelkDevice } from './src/ble.js?v=6';
+import * as M from './src/melk.js?v=6';
+import { Transition, hexToRgb, rgbToHex } from './src/animate.js?v=6';
 
 const $ = (id) => document.getElementById(id);
 const STATE_KEY = 'svetlyak.state.v1';
@@ -26,7 +26,7 @@ const defaults = {
   night: { tone: 'candle', brightness: 8 },
   flow: { colors: ['#ff0000', '#ff6a00', '#ffb000', '#ff6a00'], fade: 3, hold: 1 },
   flowWrite: 'withResponse',           // способ записи кадров переливов
-  fire: { fx: 0, variant: 'app', speed: 50, color: '#ff6a00', useColor: false },
+  fire: { fx: 0, variant: 'elk', speed: 50, color: '#ff6a00', useColor: false },
 };
 const state = load(STATE_KEY, defaults);
 let presets = load(PRESETS_KEY, []);
