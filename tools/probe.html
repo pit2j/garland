@@ -112,8 +112,8 @@
 <pre id="log"></pre>
 
 <script type="module">
-import { MelkDevice } from '../src/ble.js';
-import * as M from '../src/melk.js';
+import { MelkDevice } from '../src/ble.js?v=4';
+import * as M from '../src/melk.js?v=4';
 
 const $ = (id) => document.getElementById(id);
 const dev = new MelkDevice({ minIntervalMs: 60 });
