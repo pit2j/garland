@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="app.css?v=4">
+<link rel="stylesheet" href="app.css?v=5">
 </head>
 <body>
 <header class="top">
@@ -73,24 +73,30 @@
 
   <section class="card">
     <div class="row between">
-      <h2>Бегущий огонёк</h2>
+      <h2>Эффекты гирлянды</h2>
       <button id="btnFire" class="toggle" aria-pressed="false">Запустить</button>
     </div>
-    <p class="hint">Отдельно светодиодами контроллер управлять не умеет, поэтому огонёк — это встроенный эффект гирлянды.
-      Номер эффекта ещё ищем зондом. Размер, направление и цвет фона этот контроллер не настраивает.</p>
+    <p class="hint">Узоры по отдельным светодиодам (бегущие огни, волны, радуга) гирлянда считает сама — это её встроенные эффекты, номера 0–212.
+      С телефона можно выбрать эффект, скорость и яркость, но не нарисовать свой узор: команды для отдельных светодиодов у контроллера нет.</p>
     <div class="row">
-      <label>Эффект № <input type="number" id="fireFx" min="0" max="212" value="0" class="num"></label>
+      <button id="fxPrev" class="small" aria-label="Предыдущий">−1</button>
+      <label>№ <input type="number" id="fireFx" min="0" max="212" value="0" class="num"></label>
+      <button id="fxNext" class="small" aria-label="Следующий">+1</button>
       <label>Формат <select id="fireVariant">
         <option value="app">app</option><option value="glow">glow</option><option value="elk">elk</option>
       </select></label>
     </div>
-    <div class="row">
-      <label>Цвет <input type="color" id="fireColor" value="#ff6a00"></label>
-      <span class="hint">цвет передаётся после эффекта; берёт ли его эффект — не проверено</span>
-    </div>
+    <div class="row" id="fxKnown"></div>
+    <p class="hint">Названия взяты из проекта elkbledom для семейства MELK-Ox, на этой гирлянде не проверены.
+      Понравившийся эффект сохраните в пресеты под своим названием.</p>
     <label class="slider">Скорость <b id="fireSpVal">50</b>
       <input type="range" id="fireSpeed" min="0" max="100" value="50">
     </label>
+    <div class="row">
+      <label><input type="checkbox" id="fireUseColor"> Задать цвет</label>
+      <input type="color" id="fireColor" value="#ff6a00">
+    </div>
+    <p class="hint">Цвет отправляется после эффекта и может переключить гирлянду обратно на сплошной цвет — поэтому по умолчанию выключен.</p>
   </section>
 
   <section class="card">
@@ -105,9 +111,9 @@
   </details>
 </main>
 
-<footer>Версия 4 · <a href="tools/probe.html">Зонд протокола</a> · <a href="https://github.com/pit2j/garland">Код</a></footer>
+<footer>Версия 5 · <a href="tools/probe.html">Зонд протокола</a> · <a href="https://github.com/pit2j/garland">Код</a></footer>
 <div id="toast" class="toast" hidden></div>
 
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>

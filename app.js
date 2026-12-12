@@ -1,9 +1,9 @@
 // Светляк — пульт для гирлянды MELK-OA10.
 // Команды выбраны по проверке на гирлянде (docs/protocol.md): питание A, цвет A, яркость A100.
 
-import { MelkDevice } from './src/ble.js?v=4';
-import * as M from './src/melk.js?v=4';
-import { Transition, hexToRgb, rgbToHex } from './src/animate.js?v=4';
+import { MelkDevice } from './src/ble.js?v=5';
+import * as M from './src/melk.js?v=5';
+import { Transition, hexToRgb, rgbToHex } from './src/animate.js?v=5';
 
 const $ = (id) => document.getElementById(id);
 const STATE_KEY = 'svetlyak.state.v1';
@@ -26,7 +26,7 @@ const defaults = {
   night: { tone: 'candle', brightness: 8 },
   flow: { colors: ['#ff0000', '#ff6a00', '#ffb000', '#ff6a00'], fade: 3, hold: 1 },
   flowWrite: 'withResponse',           // способ записи кадров переливов
-  fire: { fx: 0, variant: 'app', speed: 50, color: '#ff6a00' },
+  fire: { fx: 0, variant: 'app', speed: 50, color: '#ff6a00', useColor: false },
 };
 const state = load(STATE_KEY, defaults);
 let presets = load(PRESETS_KEY, []);
@@ -168,10 +168,10 @@ function startFire() {
   const f = state.fire;
   send(M.effect[f.variant](f.fx));
   send(M.speed.A100(f.speed), 'speed');
-  send(M.color.A(...hexToRgb(f.color)), 'color');
+  if (f.useColor) send(M.color.A(...hexToRgb(f.color)), 'color');
   send(M.brightness.A100(state.brightness), 'brightness');
   setPressed($('btnFire'), true, 'Стоп');
-  setGlow(f.color);
+  setGlow(f.useColor ? f.color : '#ffffff');
 }
 
 function setMode(mode) {
@@ -276,16 +276,35 @@ $('flowWrite').onchange = (e) => { state.flowWrite = e.target.value; saveState()
 $('btnFlow').onclick = () => setMode(flow.running ? 'color' : 'flow');
 
 // ---- Огонёк -------------------------------------------------------------------------
-$('fireFx').onchange = (e) => {
-  state.fire.fx = Math.max(0, Math.min(212, Math.round(+e.target.value || 0)));
-  e.target.value = state.fire.fx;
+// Названия из elkbledom (definitions.json, EFFECTS_MELK_Ox); на этой гирлянде не проверены.
+const KNOWN_FX = [
+  [0, 'Автосмена'], [16, 'Радужный цикл'], [32, 'Цветная волна'], [48, 'Дыхание'],
+  [64, 'Стробоскоп'], [128, 'Прыжки RGB'], [144, 'Переливы RGB'], [207, 'Синяя полоса'],
+];
+function setFx(n, start = true) {
+  state.fire.fx = Math.max(0, Math.min(212, Math.round(+n || 0)));
+  $('fireFx').value = state.fire.fx;
   saveState();
+  if (start) setMode('fire');
+}
+for (const [n, name] of KNOWN_FX) {
+  const b = document.createElement('button');
+  b.className = 'small';
+  b.textContent = `${n} · ${name}`;
+  b.onclick = () => setFx(n);
+  $('fxKnown').appendChild(b);
+}
+$('fireFx').onchange = (e) => setFx(e.target.value, state.mode === 'fire');
+$('fxPrev').onclick = () => setFx(state.fire.fx - 1);
+$('fxNext').onclick = () => setFx(state.fire.fx + 1);
+$('fireUseColor').onchange = (e) => {
+  state.fire.useColor = e.target.checked; saveState();
   if (state.mode === 'fire') startFire();
 };
 $('fireVariant').onchange = (e) => { state.fire.variant = e.target.value; saveState(); if (state.mode === 'fire') startFire(); };
 $('fireColor').oninput = (e) => {
   state.fire.color = e.target.value; saveState();
-  if (state.mode === 'fire') { send(M.color.A(...hexToRgb(state.fire.color)), 'color'); setGlow(state.fire.color); }
+  if (state.mode === 'fire' && state.fire.useColor) { send(M.color.A(...hexToRgb(state.fire.color)), 'color'); setGlow(state.fire.color); }
 };
 $('fireSpeed').oninput = (e) => {
   state.fire.speed = +e.target.value; $('fireSpVal').textContent = state.fire.speed; saveState();
@@ -294,7 +313,7 @@ $('fireSpeed').oninput = (e) => {
 $('btnFire').onclick = () => setMode(state.mode === 'fire' ? 'color' : 'fire');
 
 // ---- Пресеты --------------------------------------------------------------------------
-const MODE_NAMES = { color: 'Цвет', night: 'Ночь', flow: 'Переливы', fire: 'Огонёк' };
+const MODE_NAMES = { color: 'Цвет', night: 'Ночь', flow: 'Переливы', fire: 'Эффект' };
 
 function snapshot() {
   const s = { mode: state.mode, brightness: state.brightness };
@@ -308,7 +327,7 @@ function snapshot() {
 function presetChip(p) {
   if (p.mode === 'flow') return `linear-gradient(135deg, ${p.flow.colors.join(', ')})`;
   if (p.mode === 'night') return (NIGHT_TONES.find((t) => t.id === p.night.tone) || NIGHT_TONES[0]).color;
-  if (p.mode === 'fire') return p.fire.color;
+  if (p.mode === 'fire') return p.fire.useColor ? p.fire.color : 'conic-gradient(#ff0000, #ffb000, #00ff40, #00c8ff, #b000ff, #ff0000)';
   return p.color;
 }
 
@@ -347,7 +366,8 @@ function applyPreset(p) {
 }
 
 $('presetSave').onclick = () => {
-  const name = prompt('Название пресета', `${MODE_NAMES[state.mode]} ${presets.length + 1}`);
+  const suggested = state.mode === 'fire' ? `Эффект ${state.fire.fx}` : `${MODE_NAMES[state.mode]} ${presets.length + 1}`;
+  const name = prompt('Название пресета', suggested);
   if (!name || !name.trim()) return;
   presets.push({ id: Date.now(), name: name.trim().slice(0, 40), ...snapshot() });
   savePresets(); renderPresets();
@@ -367,6 +387,7 @@ function syncUi() {
   $('holdRange').value = state.flow.hold; $('holdVal').textContent = state.flow.hold;
   $('fireFx').value = state.fire.fx; $('fireVariant').value = state.fire.variant;
   $('fireColor').value = state.fire.color;
+  $('fireUseColor').checked = !!state.fire.useColor;
   $('fireSpeed').value = state.fire.speed; $('fireSpVal').textContent = state.fire.speed;
   setPressed($('btnPower'), state.power, state.power ? 'Вкл' : 'Выкл');
   setPressed($('btnNight'), state.mode === 'night', state.mode === 'night' ? 'Вкл' : 'Выкл');
