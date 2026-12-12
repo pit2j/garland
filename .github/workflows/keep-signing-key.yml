@@ -1,0 +1,30 @@
+# GitHub удаляет кэш, к которому не обращались 7 дней. Здесь лежит ключ подписи APK, а без него
+# новые версии не ставятся поверх старой. Дважды в неделю обращаемся к кэшу, чтобы он не пропал.
+name: Keep signing key
+
+on:
+  schedule:
+    - cron: '17 5 * * 1,4'   # понедельник и четверг, самый длинный перерыв 4 дня
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  touch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Обращение к кэшу ключа
+        id: keystore
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.svetlyak-android/debug.keystore
+          key: debug-keystore-v2
+
+      - name: Результат
+        run: |
+          if [ "${{ steps.keystore.outputs.cache-hit }}" = "true" ]; then
+            echo "Ключ подписи на месте"
+          else
+            echo "::warning::Ключа подписи нет в кэше. Следующий APK получит новый ключ и не встанет поверх старого."
+          fi
