@@ -1,12 +1,12 @@
 // Светляк — пульт для гирлянды MELK-OA10.
 // Команды выбраны по проверке на гирлянде (docs/protocol.md): питание A, цвет A, яркость A100.
 
-import { MelkDevice } from './src/ble.js?v=10';
-import * as M from './src/melk.js?v=10';
-import { Transition, hexToRgb, rgbToHex } from './src/animate.js?v=10';
-import { MicAnalyser } from './src/audio.js?v=10';
-import { notesBetween, parseApkVersion } from './src/update.js?v=10';
-import { MusicEngine, MUSIC_DEFAULTS, MUSIC_SCHEMA, MODES } from './src/music.js?v=10';
+import { MelkDevice } from './src/ble.js?v=11';
+import * as M from './src/melk.js?v=11';
+import { Transition, hexToRgb, rgbToHex } from './src/animate.js?v=11';
+import { MicAnalyser } from './src/audio.js?v=11';
+import { notesBetween, parseApkVersion } from './src/update.js?v=11';
+import { MusicEngine, MUSIC_DEFAULTS, MUSIC_SCHEMA, MODES } from './src/music.js?v=11';
 
 const $ = (id) => document.getElementById(id);
 const STATE_KEY = 'svetlyak.state.v1';
@@ -573,7 +573,7 @@ $('presetSave').onclick = () => {
 
 // ---- Обновления -----------------------------------------------------------------------------
 // APP_VERSION правит scripts/release.mjs. Новая версия приложения объявляется в version.json на сайте.
-const APP_VERSION = 10;
+const APP_VERSION = 11;
 const VERSION_URL = 'https://pit2j.github.io/garland/version.json';
 const RELEASE_API = 'https://api.github.com/repos/pit2j/garland/releases/tags/apk-latest';
 const IS_APK = !!(globalThis.Capacitor && globalThis.Capacitor.isNativePlatform && globalThis.Capacitor.isNativePlatform());
@@ -611,6 +611,7 @@ async function checkForUpdates() {
     .flatMap((h) => h.notes).map((n) => `<li>${esc(n)}</li>`).join('');
   $('updateGo').hidden = IS_APK;
   $('updateApk').hidden = true;
+  $('updateInstall').hidden = true;
   bar.hidden = false;
 
   if (IS_APK) {
@@ -619,10 +620,43 @@ async function checkForUpdates() {
     try { apkVersion = parseApkVersion((await fetchJson(RELEASE_API)).name); } catch (e) { log(`Релиз APK: ${e.message}`); }
     if (apkVersion >= info.version) {
       $('updateApk').href = info.apk; $('updateApk').hidden = false;
+      if (installer()) { $('updateInstall').hidden = false; $('updateApk').textContent = 'Скачать APK вручную'; }
     } else {
       $('updateTitle').textContent = `Вышла версия ${info.version}, APK ещё собирается`;
       clearTimeout(apkRetry); apkRetry = setTimeout(checkForUpdates, 120000);
     }
+  }
+}
+
+// Установка обновления внутри APK: плагин ApkInstaller скачивает файл и открывает системное окно установки.
+// Android не ставит приложения молча: после нажатия нужно один раз подтвердить установку.
+function installer() {
+  const c = globalThis.Capacitor;
+  return IS_APK && c && typeof c.registerPlugin === 'function' ? (installer._p ||= c.registerPlugin('ApkInstaller')) : null;
+}
+
+async function installUpdate() {
+  const plugin = installer();
+  const btn = $('updateInstall');
+  if (!plugin || !versionInfo) return;
+  btn.disabled = true;
+  try {
+    if (!(await plugin.canInstall()).allowed) {
+      toast('Разрешите Светляку устанавливать приложения и вернитесь назад, потом нажмите кнопку ещё раз', 6000);
+      await plugin.openSettings();
+      return;
+    }
+    btn.textContent = 'Скачиваю…';
+    const sub = await plugin.addListener('progress', (e) => { btn.textContent = `Скачиваю ${e.percent}%`; });
+    try { await plugin.install({ url: versionInfo.apk }); }
+    finally { sub.remove(); }
+    toast('Подтвердите установку в окне Android', 5000);
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    log(`Установка обновления: ${msg}`);
+    toast(msg === 'NEED_PERMISSION' ? 'Нет разрешения на установку' : msg, 5000);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Установить обновление';
   }
 }
 
@@ -651,6 +685,7 @@ $('updateLater').onclick = () => {
   $('updateBar').hidden = true;
 };
 // Браузер: открыть страницу по новому адресу, чтобы обойти кэш GitHub Pages и подхватить свежие файлы.
+$('updateInstall').onclick = installUpdate;
 $('updateGo').onclick = () => { location.replace(`${location.pathname}?v=${versionInfo.version}&t=${Date.now()}`); };
 
 setTimeout(checkForUpdates, 1500);
@@ -684,10 +719,10 @@ function syncUi() {
 }
 
 let toastTimer;
-function toast(text) {
+function toast(text, ms = 2500) {
   const t = $('toast');
   t.textContent = text; t.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 2500);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
 
 const logLines = [];

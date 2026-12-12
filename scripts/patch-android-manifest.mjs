@@ -22,6 +22,8 @@ const extra = `
     <!-- Режим «Музыка»: слушаем музыку микрофоном телефона -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Кнопка «Установить обновление»: открыть установщик с новым APK -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 `;
 xml = xml.replace('</manifest>', `${extra}</manifest>`);
 writeFileSync(path, xml);

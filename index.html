@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="app.css?v=10">
+<link rel="stylesheet" href="app.css?v=11">
 </head>
 <body>
 <header class="top">
@@ -20,7 +20,8 @@
   <ul id="updateNotes"></ul>
   <div class="row">
     <button id="updateGo" class="small primary">Обновить</button>
-    <a id="updateApk" class="btnlink" href="#" target="_blank" rel="noopener" hidden>Скачать APK</a>
+    <button id="updateInstall" class="small primary" hidden>Установить обновление</button>
+    <a id="updateApk" class="btnlink" href="#" target="_blank" rel="noopener" hidden>Скачать APK вручную</a>
     <button id="updateLater" class="small">Позже</button>
   </div>
 </div>
@@ -188,7 +189,7 @@
   </details>
 </main>
 
-<footer>Версия 10 · <a href="#" id="showNews">Что нового</a> · <a href="tools/probe.html">Зонд протокола</a> · <a href="https://github.com/pit2j/garland">Код</a></footer>
+<footer>Версия 11 · <a href="#" id="showNews">Что нового</a> · <a href="tools/probe.html">Зонд протокола</a> · <a href="https://github.com/pit2j/garland">Код</a></footer>
 <dialog id="whatsNew">
   <h2 id="newsTitle">Что нового</h2>
   <div id="newsBody"></div>
@@ -196,6 +197,6 @@
 </dialog>
 <div id="toast" class="toast" hidden></div>
 
-<script type="module" src="app.js?v=10"></script>
+<script type="module" src="app.js?v=11"></script>
 </body>
 </html>
