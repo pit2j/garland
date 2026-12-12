@@ -1,7 +1,14 @@
 {
-  "version": 12,
+  "version": 13,
   "apk": "https://github.com/pit2j/garland/releases/download/apk-latest/svetlyak.apk",
   "history": [
+    {
+      "v": 13,
+      "date": "2026-12-12",
+      "notes": [
+        "Исправлена подпись APK: теперь все следующие версии ставятся поверх без удаления (ключ подписи сохраняется в кэше сборки)"
+      ]
+    },
     {
       "v": 12,
       "date": "2026-12-12",

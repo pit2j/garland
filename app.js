@@ -1,12 +1,12 @@
 // Светляк — пульт для гирлянды MELK-OA10.
 // Команды выбраны по проверке на гирлянде (docs/protocol.md): питание A, цвет A, яркость A100.
 
-import { MelkDevice } from './src/ble.js?v=12';
-import * as M from './src/melk.js?v=12';
-import { Transition, hexToRgb, rgbToHex } from './src/animate.js?v=12';
-import { MicAnalyser } from './src/audio.js?v=12';
-import { notesBetween, parseApkVersion } from './src/update.js?v=12';
-import { MusicEngine, MUSIC_DEFAULTS, MUSIC_SCHEMA, MODES } from './src/music.js?v=12';
+import { MelkDevice } from './src/ble.js?v=13';
+import * as M from './src/melk.js?v=13';
+import { Transition, hexToRgb, rgbToHex } from './src/animate.js?v=13';
+import { MicAnalyser } from './src/audio.js?v=13';
+import { notesBetween, parseApkVersion } from './src/update.js?v=13';
+import { MusicEngine, MUSIC_DEFAULTS, MUSIC_SCHEMA, MODES } from './src/music.js?v=13';
 
 const $ = (id) => document.getElementById(id);
 const STATE_KEY = 'svetlyak.state.v1';
@@ -574,7 +574,7 @@ $('presetSave').onclick = () => {
 
 // ---- Обновления -----------------------------------------------------------------------------
 // APP_VERSION правит scripts/release.mjs. Новая версия приложения объявляется в version.json на сайте.
-const APP_VERSION = 12;
+const APP_VERSION = 13;
 const VERSION_URL = 'https://pit2j.github.io/garland/version.json';
 const RELEASE_API = 'https://api.github.com/repos/pit2j/garland/releases/tags/apk-latest';
 const IS_APK = !!(globalThis.Capacitor && globalThis.Capacitor.isNativePlatform && globalThis.Capacitor.isNativePlatform());

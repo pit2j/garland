@@ -57,13 +57,30 @@ jobs:
       - name: Принять лицензии Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
-      # Ключ подписи создаётся при первой сборке и хранится в кэше GitHub Actions, не в репозитории.
-      # Тогда следующие APK подписаны тем же ключом и ставятся поверх установленного приложения.
-      - name: Постоянный ключ подписи
-        uses: actions/cache@v4
+      # Ключ подписи хранится в кэше GitHub Actions, не в репозитории. Тогда все APK подписаны одним ключом
+      # и ставятся поверх установленного приложения. Ключ создаём сами по известному пути
+      # (раньше надеялись на путь Gradle по умолчанию, и в кэш ничего не попадало) и сохраняем сразу.
+      - name: Ключ подписи, поиск в кэше
+        id: keystore
+        uses: actions/cache/restore@v4
         with:
-          path: ~/.android/debug.keystore
-          key: debug-keystore-v1
+          path: ~/.svetlyak-android/debug.keystore
+          key: debug-keystore-v2
+
+      - name: Ключ подписи, создание
+        if: steps.keystore.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.svetlyak-android
+          keytool -genkeypair -keystore ~/.svetlyak-android/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Ключ подписи, сохранение в кэш
+        if: steps.keystore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.svetlyak-android/debug.keystore
+          key: debug-keystore-v2
 
       # Maven Central часто отвечает 429 общим серверам GitHub. Берём его копию у Google
       # и кэшируем скачанное, чтобы повторные сборки почти не ходили в сеть.
@@ -97,11 +114,24 @@ jobs:
       - name: Сборка
         working-directory: android
         run: |
+          export ANDROID_USER_HOME="$HOME/.svetlyak-android"   # отсюда Gradle берёт debug.keystore
           for i in 1 2 3; do
             ./gradlew assembleDebug --no-daemon --stacktrace && exit 0
             echo "Попытка $i не удалась, жду и повторяю"; sleep $((i * 30))
           done
           exit 1
+
+      # Если APK подписан не нашим ключом, обновление не встанет поверх старого: не публикуем такой файл.
+      - name: Проверка подписи
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          WANT=$(keytool -list -v -keystore ~/.svetlyak-android/debug.keystore -storepass android | grep -m1 'SHA256:' | sed 's/.*SHA256: *//' | tr -d ':' | tr 'A-F' 'a-f')
+          SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+          if [ -z "$SIGNER" ]; then echo "::warning::apksigner не найден, подпись не проверена"; exit 0; fi
+          GOT=$("$SIGNER" verify --print-certs "$APK" | grep -m1 'certificate SHA-256 digest' | sed 's/.*: *//' | tr 'A-F' 'a-f')
+          echo "Ключ подписи: $WANT"
+          echo "Подпись APK:  $GOT"
+          [ -n "$WANT" ] && [ "$WANT" = "$GOT" ]
 
       - name: Публикация в Releases
         env:
