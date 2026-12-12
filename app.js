@@ -1,9 +1,9 @@
 // Светляк — пульт для гирлянды MELK-OA10.
 // Команды выбраны по проверке на гирлянде (docs/protocol.md): питание A, цвет A, яркость A100.
 
-import { MelkDevice } from './src/ble.js?v=6';
-import * as M from './src/melk.js?v=6';
-import { Transition, hexToRgb, rgbToHex } from './src/animate.js?v=6';
+import { MelkDevice } from './src/ble.js?v=7';
+import * as M from './src/melk.js?v=7';
+import { Transition, hexToRgb, rgbToHex } from './src/animate.js?v=7';
 
 const $ = (id) => document.getElementById(id);
 const STATE_KEY = 'svetlyak.state.v1';

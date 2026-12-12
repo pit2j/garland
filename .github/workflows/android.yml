@@ -1,0 +1,71 @@
+name: Android APK
+
+# Собирает отладочный APK «Светляка» и публикует его в Releases (тег apk-latest).
+# Скачать на телефоне: https://github.com/pit2j/garland/releases/tag/apk-latest
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app.js'
+      - 'app.css'
+      - 'index.html'
+      - 'src/**'
+      - 'icons/**'
+      - 'assets/**'
+      - 'scripts/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'capacitor.config.json'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - run: npm ci
+      - run: npm test
+      - run: node scripts/build-www.mjs
+
+      - run: npx cap add android
+      - run: node scripts/patch-android-manifest.mjs
+
+      # Иконка; если не получится, останется стандартная
+      - run: npx capacitor-assets generate --android --iconBackgroundColor '#0b0b0f' --iconBackgroundColorDark '#0b0b0f'
+        continue-on-error: true
+
+      - run: npx cap sync android
+
+      - name: Принять лицензии Android SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Сборка
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Публикация в Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk svetlyak.apk
+          gh release delete apk-latest --cleanup-tag --yes || true
+          gh release create apk-latest svetlyak.apk \
+            --title "Светляк (APK)" \
+            --notes "Отладочная сборка из коммита ${GITHUB_SHA::7}. Установка: скачать svetlyak.apk на телефон и открыть (разрешить установку из этого источника)." \
+            --target "$GITHUB_SHA"

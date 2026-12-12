@@ -1,8 +1,11 @@
-// Web Bluetooth-подключение к MELK-контроллеру.
-// Без спаривания (bond): Web Bluetooth подключается к GATT напрямую, системное спаривание
+// Подключение к MELK-контроллеру: Web Bluetooth в браузере, плагин Capacitor внутри APK.
+// Без спаривания (bond): подключение идёт к GATT напрямую, системное спаривание
 // не нужно и делать его нельзя (после него связь рвалась).
 
-import { SERVICE, WRITE_CHAR, NOTIFY_CHAR, NAME_PREFIX, toHex } from './melk.js?v=6';
+import { SERVICE, WRITE_CHAR, NOTIFY_CHAR, NAME_PREFIX, toHex } from './melk.js?v=7';
+
+const isNative = () => !!(globalThis.Capacitor && globalThis.Capacitor.isNativePlatform && globalThis.Capacitor.isNativePlatform());
+const SVC = uuid16(SERVICE), WCH = uuid16(WRITE_CHAR), NCH = uuid16(NOTIFY_CHAR);
 
 const PROPS = ['broadcast', 'read', 'writeWithoutResponse', 'write', 'notify', 'indicate',
   'authenticatedSignedWrites', 'reliableWrite', 'writableAuxiliaries'];
@@ -23,6 +26,9 @@ export class MelkDevice extends EventTarget {
     this._onDisconnected = this._onDisconnected.bind(this);
     this.keepAliveMs = 15000;          // после стольких мс тишины читаем FFF3, чтобы связь не рвалась
     this._keepAliveTimer = null;
+    this.native = isNative();
+    this._nativeUp = false;            // APK: есть ли связь
+    this._ble = null;                  // APK: BleClient из плагина
   }
 
   _startKeepAlive() {
@@ -31,18 +37,42 @@ export class MelkDevice extends EventTarget {
       if (!this.connected || this.busy || this.queue.length) return;
       if (performance.now() - this.lastWrite < this.keepAliveMs) return;
       this.lastWrite = performance.now();
-      try { await this.writeChar.readValue(); } catch { /* обрыв обработает gattserverdisconnected */ }
+      try { await this._read(); } catch { /* обрыв обработает gattserverdisconnected */ }
     }, 3000);
   }
 
-  static supported() { return !!(navigator.bluetooth && navigator.bluetooth.requestDevice); }
+  static supported() { return isNative() || !!(navigator.bluetooth && navigator.bluetooth.requestDevice); }
 
   log(text, kind = 'info') { this.dispatchEvent(new CustomEvent('log', { detail: { text, kind } })); }
   _state(state) { this.state = state; this.dispatchEvent(new CustomEvent('state', { detail: state })); }
 
-  get connected() { return !!(this.device && this.device.gatt.connected && this.writeChar); }
+  get connected() {
+    if (this.native) return !!(this.device && this._nativeUp);
+    return !!(this.device && this.device.gatt.connected && this.writeChar);
+  }
+
+  async _loadNative() {
+    if (this._ble) return this._ble;
+    this._ble = (await import('./native-ble.js')).BleClient;
+    // androidNeverForLocation: разрешение на поиск без доступа к геолокации (Android 12+)
+    await this._ble.initialize({ androidNeverForLocation: true });
+    return this._ble;
+  }
+
+  async _read() {
+    if (this.native) return new Uint8Array((await this._ble.read(this.device.id, SVC, WCH)).buffer);
+    return new Uint8Array((await this.writeChar.readValue()).buffer);
+  }
 
   async request() {
+    if (this.native) {
+      const ble = await this._loadNative();
+      const d = await ble.requestDevice({ namePrefix: NAME_PREFIX, optionalServices: [SVC] });
+      this.device = { id: d.deviceId, name: d.name };
+      this.log(`Выбрано устройство: ${d.name || '(без имени)'}`);
+      await this.connect();
+      return;
+    }
     const device = await navigator.bluetooth.requestDevice({
       filters: [{ namePrefix: NAME_PREFIX }],
       optionalServices: [SERVICE],
@@ -58,6 +88,7 @@ export class MelkDevice extends EventTarget {
     if (!this.device) throw new Error('устройство не выбрано');
     this._manualDisconnect = false;
     this._state('connecting');
+    if (this.native) return this._connectNative();
     const server = await this.device.gatt.connect();
     const service = await server.getPrimaryService(SERVICE);
     const chars = await service.getCharacteristics();
@@ -87,9 +118,47 @@ export class MelkDevice extends EventTarget {
     this._pump();
   }
 
+  async _connectNative() {
+    const ble = await this._loadNative();
+    const id = this.device.id;
+    await ble.connect(id, () => this._onDisconnected());
+    const services = await ble.getServices(id);
+    const svc = services.find((x) => x.uuid.toLowerCase() === SVC);
+    if (!svc) throw new Error('нет сервиса FFF0');
+    this.characteristics = svc.characteristics.map((c) => ({
+      uuid: c.uuid,
+      short: c.uuid.slice(4, 8).toUpperCase(),
+      props: PROPS.filter((p) => c.properties && c.properties[p]),
+    }));
+    for (const c of this.characteristics) this.log(`Характеристика ${c.short}: ${c.props.join(', ') || '—'}`);
+    const w = svc.characteristics.find((c) => c.uuid.toLowerCase() === WCH);
+    if (!w) throw new Error('нет характеристики FFF3');
+    this._nativeWriteProps = w.properties || {};
+    this._nativeUp = true;
+    if (svc.characteristics.some((c) => c.uuid.toLowerCase() === NCH)) {
+      try {
+        await ble.startNotifications(id, SVC, NCH, (value) => {
+          const bytes = new Uint8Array(value.buffer);
+          this.log(`← FFF4: ${toHex(bytes)}`, 'rx');
+          this.dispatchEvent(new CustomEvent('notify', { detail: bytes }));
+        });
+        this.log('Подписка на FFF4 включена');
+      } catch (e) { this.log(`Подписка на FFF4 не удалась: ${e.message}`, 'err'); }
+    }
+    this._state('connected');
+    this.lastWrite = performance.now();
+    this._startKeepAlive();
+    this._pump();
+  }
+
   disconnect() {
     this._manualDisconnect = true;
     this.queue = [];
+    if (this.native) {
+      if (this._ble && this.device) this._ble.disconnect(this.device.id).catch(() => {});
+      this._onDisconnected();
+      return;
+    }
     if (this.device && this.device.gatt.connected) this.device.gatt.disconnect();
   }
 
@@ -97,6 +166,10 @@ export class MelkDevice extends EventTarget {
     clearInterval(this._keepAliveTimer);
     this.writeChar = null;
     this.notifyChar = null;
+    if (this.native) {
+      if (!this._nativeUp && this.state === 'disconnected') return;   // повторное событие
+      this._nativeUp = false;
+    }
     this._state('disconnected');
     this.log('Связь потеряна', this._manualDisconnect ? 'info' : 'err');
     if (this._manualDisconnect || !this.autoReconnect) return;
@@ -138,12 +211,16 @@ export class MelkDevice extends EventTarget {
 
   async writeNow(bytes, mode = this.writeMode) {
     if (!this.connected) throw new Error('нет подключения');
-    const c = this.writeChar;
-    const useNoResp = mode === 'noResponse' || (mode === 'auto' && c.properties.writeWithoutResponse);
+    const props = this.native ? this._nativeWriteProps : this.writeChar.properties;
+    const useNoResp = mode === 'noResponse' || (mode === 'auto' && props.writeWithoutResponse);
     const label = useNoResp ? 'без ответа' : 'с ответом';
     try {
-      if (useNoResp) await c.writeValueWithoutResponse(bytes);
-      else await c.writeValueWithResponse(bytes);
+      if (this.native) {
+        const view = new DataView(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+        if (useNoResp) await this._ble.writeWithoutResponse(this.device.id, SVC, WCH, view);
+        else await this._ble.write(this.device.id, SVC, WCH, view);
+      } else if (useNoResp) await this.writeChar.writeValueWithoutResponse(bytes);
+      else await this.writeChar.writeValueWithResponse(bytes);
       this.log(`→ ${toHex(bytes)} (${label})`, 'tx');
       return true;
     } catch (e) {
@@ -154,8 +231,7 @@ export class MelkDevice extends EventTarget {
 
   async readWriteChar() {
     if (!this.connected) throw new Error('нет подключения');
-    const v = await this.writeChar.readValue();
-    const bytes = new Uint8Array(v.buffer);
+    const bytes = await this._read();
     this.log(`Чтение FFF3: ${toHex(bytes) || '(пусто)'}`, 'rx');
     return bytes;
   }
