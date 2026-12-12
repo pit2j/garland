@@ -20,3 +20,17 @@ Web Bluetooth работает только по https (или на `localhost`)
 ```bash
 npm test
 ```
+
+## APK (Android)
+
+Приложение в оболочке Capacitor. Внутри Android WebView нет Web Bluetooth, поэтому APK ходит по Bluetooth через плагин
+`@capacitor-community/bluetooth-le`; остальной код тот же, что на сайте.
+
+- Скачать: https://github.com/pit2j/garland/releases/download/apk-latest/svetlyak.apk
+  (отладочная сборка; при установке Android попросит разрешить установку из браузера).
+- Разрешения: только «Устройства поблизости» (Bluetooth). Геолокация на Android 12+ не нужна,
+  на Android 11 и старше её требует сама система для поиска Bluetooth-устройств.
+- Сборка идёт сама в GitHub Actions (`.github/workflows/android.yml`) при каждом изменении приложения
+  и обновляет релиз `apk-latest`. Локально: `npm ci && npm run build:www && npx cap add android && node scripts/patch-android-manifest.mjs && npx cap sync android`,
+  затем сборка в Android Studio.
+- Статус: сборка проходит; **на телефоне APK ещё не проверен**.
