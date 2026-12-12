@@ -63,6 +63,12 @@ export const effect = {
   elk: (id) => frame(5, 0x03, [id, 6]),
 };
 
+// Встроенный микрофон гирлянды (Lotus Lamp X: cmd 07 — вкл/выкл, cmd 06 — чувствительность 0–255).
+export const mic = {
+  on: (v) => frame(7, 0x07, [v ? 1 : 0]),
+  sens: (v) => frame(7, 0x06, [clamp(v, 0, 255)]),
+};
+
 // elkbledom перед работой шлёт эти короткие пакеты. Второй может выключить ленту.
 export const handshake = [raw([0x7e, 7, 0x83]), raw([0x7e, 4, 4])];
 export const query = raw([0x7e, 0, 1, 0xfa, 0, 0, 0, 0, 0xef]);

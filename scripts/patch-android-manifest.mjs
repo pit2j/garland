@@ -19,6 +19,9 @@ const extra = `
         android:maxSdkVersion="30" tools:node="replace" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"
         android:maxSdkVersion="30" tools:node="replace" />
+    <!-- Режим «Музыка»: слушаем музыку микрофоном телефона -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 `;
 xml = xml.replace('</manifest>', `${extra}</manifest>`);
 writeFileSync(path, xml);

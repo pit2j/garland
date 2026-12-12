@@ -1,9 +1,11 @@
 // Светляк — пульт для гирлянды MELK-OA10.
 // Команды выбраны по проверке на гирлянде (docs/protocol.md): питание A, цвет A, яркость A100.
 
-import { MelkDevice } from './src/ble.js?v=7';
-import * as M from './src/melk.js?v=7';
-import { Transition, hexToRgb, rgbToHex } from './src/animate.js?v=7';
+import { MelkDevice } from './src/ble.js?v=8';
+import * as M from './src/melk.js?v=8';
+import { Transition, hexToRgb, rgbToHex } from './src/animate.js?v=8';
+import { MicAnalyser } from './src/audio.js?v=8';
+import { MusicEngine, MUSIC_DEFAULTS, MUSIC_SCHEMA, MODES } from './src/music.js?v=8';
 
 const $ = (id) => document.getElementById(id);
 const STATE_KEY = 'svetlyak.state.v1';
@@ -20,13 +22,15 @@ const NIGHT_TONES = [
 // ---- Состояние --------------------------------------------------------------
 const defaults = {
   power: true,
-  mode: 'color',                       // color | night | flow | fire
+  mode: 'color',                       // color | night | flow | fire | music
   color: '#ff6a00',
   brightness: 80,
   night: { tone: 'candle', brightness: 8 },
   flow: { colors: ['#ff0000', '#ff6a00', '#ffb000', '#ff6a00'], fade: 3, hold: 1 },
   flowWrite: 'withResponse',           // способ записи кадров переливов
   fire: { fx: 0, variant: 'elk', speed: 50, color: '#ff6a00', useColor: false },
+  music: MUSIC_DEFAULTS,
+  micStrip: { on: false, sens: 128 },   // встроенный микрофон гирлянды
 };
 const state = load(STATE_KEY, defaults);
 let presets = load(PRESETS_KEY, []);
@@ -48,6 +52,16 @@ const DEFAULT_PRESETS = [
     flow: { colors: ['#ff2000', '#ff7a20', '#ffd090', '#ff7a20'], fade: 20, hold: 10 } },
   { id: 'd-rainbow', name: 'Радуга', mode: 'flow', brightness: 80,
     flow: { colors: ['#ff0000', '#ff8000', '#ffff00', '#00ff00', '#00a0ff', '#8000ff'], fade: 3, hold: 0 } },
+  { id: 'd-m-party', name: 'Вечеринка (музыка)', mode: 'music', brightness: 90,
+    music: { mode: 'pulse', threshold: 1.3, decayMs: 300, palette: ['#ff0040', '#00d0ff', '#a000ff', '#ffe000'] } },
+  { id: 'd-m-chill', name: 'Спокойная музыка', mode: 'music', brightness: 70,
+    music: { mode: 'drift', hueSpeed: 0.05, smoothing: 0.7, minBrightness: 10, maxBrightness: 60 } },
+  { id: 'd-m-spectrum', name: 'Цветомузыка', mode: 'music', brightness: 85,
+    music: { mode: 'spectrum', smoothing: 0.35 } },
+  { id: 'd-m-auto', name: 'Музыка: авто по настроению', mode: 'music', brightness: 85,
+    music: { mode: 'auto' } },
+  { id: 'd-m-runner', name: 'Бегущие огоньки в такт', mode: 'music', brightness: 80,
+    music: { mode: 'effect', effectFx: 16, speedMin: 15, speedMax: 85 } },
   { id: 'd-romance', name: 'Романтика', mode: 'flow', brightness: 50,
     flow: { colors: ['#ff0040', '#ff60a0', '#c00060'], fade: 4, hold: 1 } },
 ];
@@ -140,6 +154,7 @@ function stopAnimations() {
   holdScreen(false);
   setPressed($('btnFlow'), false, 'Запустить');
   setPressed($('btnFire'), false, 'Запустить');
+  stopMusic();
 }
 
 function applyColor() {
@@ -183,6 +198,7 @@ function setMode(mode) {
   if (mode === 'night') applyNight();
   if (mode === 'flow' && !startFlow()) { state.mode = 'color'; applyColor(); }
   if (mode === 'fire') startFire();
+  if (mode === 'music') startMusic().catch(musicFailed);
   saveState();
 }
 
@@ -201,6 +217,7 @@ $('btnPower').onclick = () => {
   setPower(on);
   if (on && state.mode === 'flow') startFlow();
   if (on && state.mode === 'fire') startFire();
+  if (on && state.mode === 'music') startMusic().catch(musicFailed);
 };
 
 for (const hex of SWATCHES) {
@@ -312,8 +329,170 @@ $('fireSpeed').oninput = (e) => {
 };
 $('btnFire').onclick = () => setMode(state.mode === 'fire' ? 'color' : 'fire');
 
+
+// ---- Музыка -------------------------------------------------------------------------------
+let mic = null, engine = null, musicTimer = null;
+let musicLast = { rgb: null, t: 0, speed: null, speedT: 0, meterT: 0, beatUntil: 0, quietSince: 0 };
+
+async function startMusic() {
+  stopMusic();
+  const m = state.music;
+  const my = new MicAnalyser();
+  mic = my;
+  await my.start();
+  if (mic !== my || state.mode !== 'music') { my.stop(); return; }   // пока ждали разрешение, режим сменили
+  engine = new MusicEngine(m);
+  dev.minIntervalMs = Math.max(20, Math.min(60, Math.round(1000 / m.fps)));
+  send(M.brightness.A100(state.brightness), 'brightness');
+  if (m.mode === 'effect') send(M.effect[m.effectVariant](m.effectFx));
+  musicLast = { rgb: null, t: 0, speed: null, speedT: 0, meterT: 0, beatUntil: 0, quietSince: performance.now() };
+  holdScreen(true);
+  musicTimer = setInterval(musicTick, 25);
+  setPressed($('btnMusic'), true, 'Стоп');
+  $('musicInfo').textContent = 'Слушаю…';
+}
+
+function stopMusic() {
+  clearInterval(musicTimer); musicTimer = null;
+  if (mic) { mic.stop(); mic = null; }
+  engine = null;
+  dev.minIntervalMs = 60;
+  setPressed($('btnMusic'), false, 'Запустить');
+  $('musicInfo').textContent = 'Остановлено';
+  for (const id of ['mBass', 'mMid', 'mTreble']) $(id).style.height = '0';
+  $('mBeat').classList.remove('on');
+}
+
+function musicFailed(e) {
+  const text = e && e.name === 'NotAllowedError' ? 'Разрешите доступ к микрофону'
+    : e && e.name === 'NotFoundError' ? 'Микрофон не найден' : `Музыка: ${e && e.message || e}`;
+  log(text, 'err');
+  stopMusic(); holdScreen(false);
+  toast(text);
+  if (state.mode === 'music') { state.mode = 'color'; applyColor(); saveState(); }
+}
+
+function musicTick() {
+  if (!mic || !engine) return;
+  const now = performance.now(), m = state.music;
+  let out;
+  try { out = engine.update(mic.read(now), now); } catch (e) { musicFailed(e); return; }
+  const L = musicLast;
+
+  if (now - L.meterT > 80) {
+    L.meterT = now;
+    $('mBass').style.height = `${Math.round(out.levels.bass * 100)}%`;
+    $('mMid').style.height = `${Math.round(out.levels.mid * 100)}%`;
+    $('mTreble').style.height = `${Math.round(out.levels.treble * 100)}%`;
+    $('mBeat').classList.toggle('on', now < L.beatUntil);
+    const loud = Math.max(out.levels.bass, out.levels.mid, out.levels.treble);
+    if (loud > 0.05) L.quietSince = now;
+    $('musicInfo').textContent = now - L.quietSince > 4000
+      ? 'Тишина: музыка должна играть через динамик, не в наушниках'
+      : `Слышу: ${out.mood} музыка${out.bpm ? ` · ${out.bpm} уд/мин` : ''}`;
+  }
+  if (out.flash) L.beatUntil = now + 120;
+
+  if (out.effectSpeed !== null) {
+    if ((L.speed === null || Math.abs(out.effectSpeed - L.speed) >= 5) && now - L.speedT >= 500) {
+      send(M.speed.A100(out.effectSpeed), 'speed', m.write);
+      L.speed = out.effectSpeed; L.speedT = now;
+    }
+  } else if (out.rgb) {
+    const prev = L.rgb;
+    const changed = !prev || out.rgb.some((v, i) => Math.abs(v - prev[i]) >= 3);
+    if (changed && (out.flash || now - L.t >= 1000 / m.fps)) {
+      send(M.color.A(...out.rgb), 'color', m.write);
+      L.rgb = out.rgb; L.t = now;
+      setGlow(rgbToHex(out.rgb));
+    }
+  }
+}
+
+function renderMusicUi() {
+  const m = state.music;
+  const sel = $('musicMode');
+  if (!sel.options.length) {
+    for (const [id, name] of MODES) sel.add(new Option(name, id));
+    sel.onchange = () => {
+      m.mode = sel.value; saveState();
+      if (state.mode === 'music' && engine) {
+        musicLast.rgb = null; musicLast.speed = null;
+        if (m.mode === 'effect') send(M.effect[m.effectVariant](m.effectFx));
+      }
+    };
+  }
+  sel.value = m.mode;
+
+  for (const [boxId, basic] of [['musicBasic', true], ['musicAll', false]]) {
+    const box = $(boxId);
+    box.innerHTML = '';
+    for (const it of MUSIC_SCHEMA.filter((x) => !!x.basic === basic)) {
+      const label = document.createElement('label');
+      label.className = 'slider';
+      label.innerHTML = `${it.label} <b></b><input type="range" min="${it.min}" max="${it.max}" step="${it.step}">` +
+        (it.hint ? `<span class="hint">${it.hint}</span>` : '');
+      const [val, input] = [label.querySelector('b'), label.querySelector('input')];
+      input.value = m[it.key]; val.textContent = m[it.key];
+      input.oninput = () => { m[it.key] = +input.value; val.textContent = input.value; saveState(); };
+      box.appendChild(label);
+    }
+  }
+
+  const pal = $('musicPalette');
+  pal.innerHTML = '';
+  m.palette.forEach((hex, i) => {
+    const item = document.createElement('div');
+    item.className = 'flow-item';
+    item.innerHTML = `<input type="color" value="${hex}" aria-label="Цвет ${i + 1}"><button class="del" aria-label="Убрать">×</button>`;
+    item.querySelector('input').onchange = (e) => { m.palette[i] = e.target.value; saveState(); };
+    item.querySelector('.del').onclick = () => {
+      if (m.palette.length <= 1) { toast('Нужен хотя бы один цвет'); return; }
+      m.palette.splice(i, 1); saveState(); renderMusicUi();
+    };
+    pal.appendChild(item);
+  });
+
+  for (const [id, key] of [['bandBass', 'bass'], ['bandMid', 'mid'], ['bandTreble', 'treble']]) {
+    $(id).value = m.bandColors[key];
+    $(id).onchange = (e) => { m.bandColors[key] = e.target.value; saveState(); };
+  }
+  $('musicFx').value = m.effectFx;
+  $('musicFx').onchange = (e) => {
+    m.effectFx = Math.max(0, Math.min(212, Math.round(+e.target.value || 0))); e.target.value = m.effectFx; saveState();
+    if (state.mode === 'music' && m.mode === 'effect') send(M.effect[m.effectVariant](m.effectFx));
+  };
+  $('musicFxVariant').value = m.effectVariant;
+  $('musicFxVariant').onchange = (e) => { m.effectVariant = e.target.value; saveState(); };
+  $('musicWrite').value = m.write;
+  $('musicWrite').onchange = (e) => { m.write = e.target.value; saveState(); };
+  $('stripSens').value = state.micStrip.sens; $('stripSensVal').textContent = state.micStrip.sens;
+  setPressed($('btnStripMic'), state.micStrip.on, state.micStrip.on ? 'Вкл' : 'Выкл');
+}
+
+$('btnMusic').onclick = () => setMode(state.mode === 'music' ? 'color' : 'music');
+$('musicPalAdd').onclick = () => {
+  const m = state.music;
+  if (m.palette.length >= 12) { toast('Не больше 12 цветов'); return; }
+  m.palette.push('#ffffff'); saveState(); renderMusicUi();
+};
+
+// Встроенный микрофон гирлянды (не проверен на устройстве)
+$('btnStripMic').onclick = () => {
+  state.micStrip.on = !state.micStrip.on;
+  if (state.micStrip.on) { if (state.mode !== 'color') setMode('color'); send(M.mic.sens(state.micStrip.sens), 'micsens'); }
+  send(M.mic.on(state.micStrip.on), 'micon');
+  setPressed($('btnStripMic'), state.micStrip.on, state.micStrip.on ? 'Вкл' : 'Выкл');
+  saveState();
+};
+$('stripSens').oninput = (e) => {
+  state.micStrip.sens = +e.target.value; $('stripSensVal').textContent = e.target.value;
+  if (state.micStrip.on) send(M.mic.sens(state.micStrip.sens), 'micsens');
+  saveState();
+};
+
 // ---- Пресеты --------------------------------------------------------------------------
-const MODE_NAMES = { color: 'Цвет', night: 'Ночь', flow: 'Переливы', fire: 'Эффект' };
+const MODE_NAMES = { color: 'Цвет', night: 'Ночь', flow: 'Переливы', fire: 'Эффект', music: 'Музыка' };
 
 function snapshot() {
   const s = { mode: state.mode, brightness: state.brightness };
@@ -321,10 +500,12 @@ function snapshot() {
   if (state.mode === 'night') s.night = { ...state.night };
   if (state.mode === 'flow') s.flow = structuredClone(state.flow);
   if (state.mode === 'fire') s.fire = { ...state.fire };
+  if (state.mode === 'music') s.music = structuredClone(state.music);
   return s;
 }
 
 function presetChip(p) {
+  if (p.mode === 'music') return `linear-gradient(135deg, ${(p.music.palette || MUSIC_DEFAULTS.palette).join(', ')})`;
   if (p.mode === 'flow') return `linear-gradient(135deg, ${p.flow.colors.join(', ')})`;
   if (p.mode === 'night') return (NIGHT_TONES.find((t) => t.id === p.night.tone) || NIGHT_TONES[0]).color;
   if (p.mode === 'fire') return p.fire.useColor ? p.fire.color : 'conic-gradient(#ff0000, #ffb000, #00ff40, #00c8ff, #b000ff, #ff0000)';
@@ -360,6 +541,7 @@ function applyPreset(p) {
   if (p.night) state.night = { ...state.night, ...p.night };
   if (p.flow) state.flow = structuredClone(p.flow);
   if (p.fire) state.fire = { ...state.fire, ...p.fire };
+  if (p.music) { state.music = deepMerge(structuredClone(MUSIC_DEFAULTS), structuredClone(p.music)); renderMusicUi(); }
   syncUi();
   setMode(p.mode);
   toast(`Пресет «${p.name}»`);
@@ -416,6 +598,8 @@ function log(text, kind = 'info') {
 }
 
 // После загрузки страницы анимации не идут: режим «переливы/огонёк» возобновляется кнопкой.
-if (state.mode === 'flow' || state.mode === 'fire') state.mode = 'color';
+if (['flow', 'fire', 'music'].includes(state.mode)) state.mode = 'color';
+state.micStrip.on = false;
+renderMusicUi();
 syncUi();
 renderPresets();

@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="app.css?v=7">
+<link rel="stylesheet" href="app.css?v=8">
 </head>
 <body>
 <header class="top">
@@ -71,6 +71,63 @@
     <p class="hint">Цвета считает телефон, поэтому страница должна оставаться открытой; экран во время переливов не гаснет.</p>
   </section>
 
+  <section class="card" id="musicCard">
+    <div class="row between">
+      <h2>Музыка</h2>
+      <button id="btnMusic" class="toggle" aria-pressed="false">Запустить</button>
+    </div>
+    <p class="hint">Включите музыку (Spotify или любую) и вернитесь сюда: она продолжит играть, а «Светляк» услышит её микрофоном.
+      Нужен звук из динамика (в наушниках микрофон ничего не услышит). Приложение держите на экране.</p>
+    <div class="meter" aria-hidden="true">
+      <div><i id="mBass"></i></div><div><i id="mMid"></i></div><div><i id="mTreble"></i></div>
+      <b id="mBeat" class="beat"></b>
+    </div>
+    <p class="status" id="musicInfo">Остановлено</p>
+    <label class="slider">Режим
+      <select id="musicMode"></select>
+    </label>
+    <div id="musicBasic"></div>
+    <h3>Палитра</h3>
+    <div class="flow-colors" id="musicPalette"></div>
+    <div class="row"><button id="musicPalAdd" class="small">+ цвет</button></div>
+    <details class="sub">
+      <summary>Все настройки</summary>
+      <div id="musicAll"></div>
+      <h3>Цвета для режима «Цветомузыка»</h3>
+      <div class="row">
+        <label>Басы <input type="color" id="bandBass"></label>
+        <label>Середина <input type="color" id="bandMid"></label>
+        <label>Верха <input type="color" id="bandTreble"></label>
+      </div>
+      <h3>Режим «Эффект гирлянды»</h3>
+      <div class="row">
+        <label>Эффект № <input type="number" id="musicFx" min="0" max="212" class="num"></label>
+        <label>Формат <select id="musicFxVariant">
+          <option value="elk">elk</option><option value="app">app</option><option value="glow">glow</option>
+        </select></label>
+      </div>
+      <label class="slider">Запись кадров
+        <select id="musicWrite">
+          <option value="withResponse">с подтверждением — ровнее</option>
+          <option value="noResponse">без подтверждения — быстрее</option>
+        </select>
+      </label>
+    </details>
+    <details class="sub">
+      <summary>Микрофон самой гирлянды (работает при погашенном экране)</summary>
+      <p class="hint">У контроллера есть свой микрофон: он сам реагирует на звук, телефон не нужен.
+        Узор выбирает контроллер, подстроить под стиль музыки нельзя. Команда взята из разбора Lotus Lamp X,
+        на вашей гирлянде не проверена.</p>
+      <div class="row between">
+        <span>Микрофон гирлянды</span>
+        <button id="btnStripMic" class="toggle" aria-pressed="false">Выкл</button>
+      </div>
+      <label class="slider">Чувствительность <b id="stripSensVal">128</b>
+        <input type="range" id="stripSens" min="0" max="255" value="128">
+      </label>
+    </details>
+  </section>
+
   <section class="card">
     <div class="row between">
       <h2>Эффекты гирлянды</h2>
@@ -111,9 +168,9 @@
   </details>
 </main>
 
-<footer>Версия 7 · <a href="tools/probe.html">Зонд протокола</a> · <a href="https://github.com/pit2j/garland">Код</a></footer>
+<footer>Версия 8 · <a href="tools/probe.html">Зонд протокола</a> · <a href="https://github.com/pit2j/garland">Код</a></footer>
 <div id="toast" class="toast" hidden></div>
 
-<script type="module" src="app.js?v=7"></script>
+<script type="module" src="app.js?v=8"></script>
 </body>
 </html>
