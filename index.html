@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="app.css?v=9">
+<link rel="stylesheet" href="app.css?v=10">
 </head>
 <body>
 <header class="top">
@@ -171,13 +171,24 @@
     <ul class="presets" id="presetList"></ul>
   </section>
 
+  <details class="card" id="addrCard" hidden>
+    <summary>Подключение по адресу (APK)</summary>
+    <p class="hint">После первого подключения «Светляк» запоминает адрес гирлянды и дальше подключается без поиска:
+      геолокация не нужна. Адрес можно ввести и вручную (его показывает nRF Connect под названием устройства, вид AA:BB:CC:DD:EE:FF).</p>
+    <div class="row">
+      <input type="text" id="addrInput" placeholder="AA:BB:CC:DD:EE:FF" autocapitalize="characters" autocomplete="off" spellcheck="false" class="mono">
+      <button id="addrGo" class="small">Подключить по адресу</button>
+    </div>
+    <div class="row"><button id="addrForget" class="small">Забыть устройство</button></div>
+  </details>
+
   <details class="card">
     <summary>Журнал</summary>
     <pre id="log"></pre>
   </details>
 </main>
 
-<footer>Версия 9 · <a href="#" id="showNews">Что нового</a> · <a href="tools/probe.html">Зонд протокола</a> · <a href="https://github.com/pit2j/garland">Код</a></footer>
+<footer>Версия 10 · <a href="#" id="showNews">Что нового</a> · <a href="tools/probe.html">Зонд протокола</a> · <a href="https://github.com/pit2j/garland">Код</a></footer>
 <dialog id="whatsNew">
   <h2 id="newsTitle">Что нового</h2>
   <div id="newsBody"></div>
@@ -185,6 +196,6 @@
 </dialog>
 <div id="toast" class="toast" hidden></div>
 
-<script type="module" src="app.js?v=9"></script>
+<script type="module" src="app.js?v=10"></script>
 </body>
 </html>

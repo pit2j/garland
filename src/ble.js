@@ -2,9 +2,11 @@
 // Без спаривания (bond): подключение идёт к GATT напрямую, системное спаривание
 // не нужно и делать его нельзя (после него связь рвалась).
 
-import { SERVICE, WRITE_CHAR, NOTIFY_CHAR, NAME_PREFIX, toHex } from './melk.js?v=9';
+import { SERVICE, WRITE_CHAR, NOTIFY_CHAR, NAME_PREFIX, toHex } from './melk.js?v=10';
 
 const isNative = () => !!(globalThis.Capacitor && globalThis.Capacitor.isNativePlatform && globalThis.Capacitor.isNativePlatform());
+const LAST_KEY = 'svetlyak.lastDevice.v1';        // адрес гирлянды, чтобы подключаться без поиска
+const readLast = () => { try { return JSON.parse(localStorage.getItem(LAST_KEY)); } catch { return null; } };
 const SVC = uuid16(SERVICE), WCH = uuid16(WRITE_CHAR), NCH = uuid16(NOTIFY_CHAR);
 
 const PROPS = ['broadcast', 'read', 'writeWithoutResponse', 'write', 'notify', 'indicate',
@@ -64,9 +66,25 @@ export class MelkDevice extends EventTarget {
     return new Uint8Array((await this.writeChar.readValue()).buffer);
   }
 
-  async request() {
+  // APK: адрес запоминается после первого подключения, дальше подключаемся напрямую, без поиска
+  // (поиск на Android 11 и старше требует разрешения и включённой геолокации; подключение по адресу — нет).
+  static lastAddress() { const l = readLast(); return l ? l.id : ''; }
+  forget() { localStorage.removeItem(LAST_KEY); }
+
+  async request({ address } = {}) {
     if (this.native) {
       const ble = await this._loadNative();
+      const last = address ? { id: address.trim().toUpperCase(), name: 'MELK' } : readLast();
+      if (last && last.id) {
+        this.device = { id: last.id, name: last.name };
+        this.log(`Подключаюсь по адресу ${last.id}…`);
+        try { await this.connect(); return; }
+        catch (e) {
+          this.log(`По адресу не вышло: ${e.message}`, 'err');
+          this.device = null;
+          if (address) throw e;                       // адрес ввели вручную — не подменяем поиском
+        }
+      }
       const d = await ble.requestDevice({ namePrefix: NAME_PREFIX, optionalServices: [SVC] });
       this.device = { id: d.deviceId, name: d.name };
       this.log(`Выбрано устройство: ${d.name || '(без имени)'}`);
@@ -121,7 +139,8 @@ export class MelkDevice extends EventTarget {
   async _connectNative() {
     const ble = await this._loadNative();
     const id = this.device.id;
-    await ble.connect(id, () => this._onDisconnected());
+    try { await ble.connect(id, () => this._onDisconnected(), { timeout: 10000 }); }
+    catch (e) { this._state('disconnected'); throw e; }
     const services = await ble.getServices(id);
     const svc = services.find((x) => x.uuid.toLowerCase() === SVC);
     if (!svc) throw new Error('нет сервиса FFF0');
@@ -135,6 +154,7 @@ export class MelkDevice extends EventTarget {
     if (!w) throw new Error('нет характеристики FFF3');
     this._nativeWriteProps = w.properties || {};
     this._nativeUp = true;
+    try { localStorage.setItem(LAST_KEY, JSON.stringify({ id, name: this.device.name || 'MELK' })); } catch { /* не критично */ }
     if (svc.characteristics.some((c) => c.uuid.toLowerCase() === NCH)) {
       try {
         await ble.startNotifications(id, SVC, NCH, (value) => {

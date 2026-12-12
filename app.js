@@ -1,12 +1,12 @@
 // Светляк — пульт для гирлянды MELK-OA10.
 // Команды выбраны по проверке на гирлянде (docs/protocol.md): питание A, цвет A, яркость A100.
 
-import { MelkDevice } from './src/ble.js?v=9';
-import * as M from './src/melk.js?v=9';
-import { Transition, hexToRgb, rgbToHex } from './src/animate.js?v=9';
-import { MicAnalyser } from './src/audio.js?v=9';
-import { notesBetween, parseApkVersion } from './src/update.js?v=9';
-import { MusicEngine, MUSIC_DEFAULTS, MUSIC_SCHEMA, MODES } from './src/music.js?v=9';
+import { MelkDevice } from './src/ble.js?v=10';
+import * as M from './src/melk.js?v=10';
+import { Transition, hexToRgb, rgbToHex } from './src/animate.js?v=10';
+import { MicAnalyser } from './src/audio.js?v=10';
+import { notesBetween, parseApkVersion } from './src/update.js?v=10';
+import { MusicEngine, MUSIC_DEFAULTS, MUSIC_SCHEMA, MODES } from './src/music.js?v=10';
 
 const $ = (id) => document.getElementById(id);
 const STATE_KEY = 'svetlyak.state.v1';
@@ -148,6 +148,20 @@ $('btnConnect').onclick = async () => {
     if (dev.device && !dev.connected) dev.device = null;
   }
 };
+
+// Подключение по адресу (только APK): запомненный адрес и ручной ввод
+if (dev.native) {
+  $('addrCard').hidden = false;
+  $('addrInput').value = MelkDevice.lastAddress();
+  $('addrGo').onclick = async () => {
+    const v = $('addrInput').value.trim().toUpperCase();
+    if (!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(v)) { toast('Адрес вида AA:BB:CC:DD:EE:FF'); return; }
+    try { await dev.request({ address: v }); $('addrInput').value = v; }
+    catch (e) { log(`Ошибка: ${e.message}`, 'err'); toast(`Не удалось подключиться: ${e.message}`); }
+  };
+  $('addrForget').onclick = () => { dev.forget(); dev.device = null; $('addrInput').value = ''; toast('Адрес забыт: при следующем подключении будет поиск'); };
+  dev.addEventListener('state', (e) => { if (e.detail === 'connected') $('addrInput').value = MelkDevice.lastAddress(); });
+}
 
 // ---- Отправка состояния -----------------------------------------------------
 function stopAnimations() {
@@ -559,7 +573,7 @@ $('presetSave').onclick = () => {
 
 // ---- Обновления -----------------------------------------------------------------------------
 // APP_VERSION правит scripts/release.mjs. Новая версия приложения объявляется в version.json на сайте.
-const APP_VERSION = 9;
+const APP_VERSION = 10;
 const VERSION_URL = 'https://pit2j.github.io/garland/version.json';
 const RELEASE_API = 'https://api.github.com/repos/pit2j/garland/releases/tags/apk-latest';
 const IS_APK = !!(globalThis.Capacitor && globalThis.Capacitor.isNativePlatform && globalThis.Capacitor.isNativePlatform());
