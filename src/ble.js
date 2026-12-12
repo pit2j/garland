@@ -111,13 +111,14 @@ export class MelkDevice extends EventTarget {
   }
 
   // Поставить пакет в очередь. Если key задан и такой пакет ещё не ушёл, он заменяется
-  // (для ползунков: уходит только последнее значение).
-  send(bytes, key = null) {
+  // (для ползунков и переливов: уходит только последнее значение).
+  // mode — способ записи для этого пакета ('noResponse' | 'withResponse'), по умолчанию this.writeMode.
+  send(bytes, key = null, mode = null) {
     if (key) {
       const pending = this.queue.find((q) => q.key === key);
-      if (pending) { pending.bytes = bytes; return; }
+      if (pending) { pending.bytes = bytes; pending.mode = mode; return; }
     }
-    this.queue.push({ key, bytes });
+    this.queue.push({ key, bytes, mode });
     this._pump();
   }
 
@@ -128,8 +129,8 @@ export class MelkDevice extends EventTarget {
       while (this.queue.length && this.connected) {
         const wait = this.lastWrite + this.minIntervalMs - performance.now();
         if (wait > 0) await sleep(wait);
-        const { bytes } = this.queue.shift();
-        await this.writeNow(bytes);
+        const { bytes, mode } = this.queue.shift();
+        await this.writeNow(bytes, mode || this.writeMode);
         this.lastWrite = performance.now();
       }
     } finally { this.busy = false; }

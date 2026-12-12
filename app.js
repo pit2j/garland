@@ -25,10 +25,41 @@ const defaults = {
   brightness: 80,
   night: { tone: 'candle', brightness: 8 },
   flow: { colors: ['#ff0000', '#ff6a00', '#ffb000', '#ff6a00'], fade: 3, hold: 1 },
+  flowWrite: 'withResponse',           // способ записи кадров переливов
   fire: { fx: 0, variant: 'app', speed: 50, color: '#ff6a00' },
 };
 const state = load(STATE_KEY, defaults);
 let presets = load(PRESETS_KEY, []);
+
+// Пресеты по умолчанию. Добавляются один раз; удалённые не возвращаются.
+const SEEDED_KEY = 'svetlyak.seeded.v1';
+const DEFAULT_PRESETS = [
+  { id: 'd-nightlight', name: 'Ночник', mode: 'night', brightness: 80, night: { tone: 'candle', brightness: 6 } },
+  { id: 'd-warm', name: 'Тёплый свет', mode: 'color', brightness: 70, color: '#ffb46e' },
+  { id: 'd-newyear', name: 'Новый год', mode: 'flow', brightness: 85,
+    flow: { colors: ['#ff0000', '#00c020', '#ffb000', '#0040ff', '#ffffff'], fade: 1.5, hold: 1.5 } },
+  { id: 'd-halloween', name: 'Хеллоуин', mode: 'flow', brightness: 80,
+    flow: { colors: ['#ff4a00', '#7a00ff', '#ff4a00', '#40ff00'], fade: 2, hold: 1 } },
+  { id: 'd-fireplace', name: 'Камин', mode: 'flow', brightness: 60,
+    flow: { colors: ['#ff2000', '#ff5a00', '#ff3200', '#ff7a10', '#ff2800'], fade: 0.8, hold: 0.2 } },
+  { id: 'd-aurora', name: 'Северное сияние', mode: 'flow', brightness: 70,
+    flow: { colors: ['#00ff80', '#00b0ff', '#8000ff', '#00ffc0'], fade: 6, hold: 1 } },
+  { id: 'd-sunrise', name: 'Рассвет', mode: 'flow', brightness: 70,
+    flow: { colors: ['#ff2000', '#ff7a20', '#ffd090', '#ff7a20'], fade: 20, hold: 10 } },
+  { id: 'd-rainbow', name: 'Радуга', mode: 'flow', brightness: 80,
+    flow: { colors: ['#ff0000', '#ff8000', '#ffff00', '#00ff00', '#00a0ff', '#8000ff'], fade: 3, hold: 0 } },
+  { id: 'd-romance', name: 'Романтика', mode: 'flow', brightness: 50,
+    flow: { colors: ['#ff0040', '#ff60a0', '#c00060'], fade: 4, hold: 1 } },
+];
+{
+  const seeded = new Set(load(SEEDED_KEY, []));
+  const fresh = DEFAULT_PRESETS.filter((p) => !seeded.has(p.id));
+  if (fresh.length) {
+    presets = [...fresh.map((p) => structuredClone(p)), ...presets];
+    localStorage.setItem(SEEDED_KEY, JSON.stringify([...seeded, ...fresh.map((p) => p.id)]));
+    localStorage.setItem(PRESETS_KEY, JSON.stringify(presets));
+  }
+}
 
 function load(key, fallback) {
   try {
@@ -49,7 +80,7 @@ const savePresets = () => localStorage.setItem(PRESETS_KEY, JSON.stringify(prese
 
 // ---- BLE ----------------------------------------------------------------------
 const dev = new MelkDevice({ minIntervalMs: 60, writeMode: 'noResponse' });
-const flow = new Transition((rgb) => { send(M.color.A(...rgb), 'color'); setGlow(rgbToHex(rgb)); });
+const flow = new Transition((rgb) => { send(M.color.A(...rgb), 'color', state.flowWrite); setGlow(rgbToHex(rgb)); });
 
 dev.addEventListener('log', (e) => log(e.detail.text, e.detail.kind));
 dev.addEventListener('state', (e) => {
@@ -63,14 +94,30 @@ dev.addEventListener('state', (e) => {
 });
 
 let warnedOffline = false;
-function send(bytes, key) {
+function send(bytes, key, mode) {
   if (!dev.connected) {
     if (!warnedOffline) { toast('Нет связи с гирляндой: нажмите «Подключить»'); warnedOffline = true; }
     return;
   }
   warnedOffline = false;
-  dev.send(bytes, key);
+  dev.send(bytes, key, mode);
 }
+
+// Пока идут переливы, экран не гаснет: при погасшем экране Chrome замедляет таймеры и цвета скачут.
+let wakeLock = null;
+async function holdScreen(on) {
+  try {
+    if (on && !wakeLock && 'wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!on && wakeLock) {
+      await wakeLock.release(); wakeLock = null;
+    }
+  } catch (e) { log(`Не удалось удержать экран: ${e.message}`, 'err'); }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && flow.running) holdScreen(true);
+});
 
 if (!MelkDevice.supported()) $('unsupported').hidden = false;
 
@@ -90,6 +137,7 @@ $('btnConnect').onclick = async () => {
 // ---- Отправка состояния -----------------------------------------------------
 function stopAnimations() {
   flow.stop();
+  holdScreen(false);
   setPressed($('btnFlow'), false, 'Запустить');
   setPressed($('btnFire'), false, 'Запустить');
 }
@@ -110,7 +158,8 @@ function applyNight() {
 function startFlow() {
   if (state.flow.colors.length < 2) { toast('Добавьте хотя бы два цвета'); return false; }
   send(M.brightness.A100(state.brightness), 'brightness');
-  flow.start({ colors: state.flow.colors, fade: state.flow.fade, hold: state.flow.hold });
+  flow.start({ colors: state.flow.colors, fade: state.flow.fade, hold: state.flow.hold, fps: 15 });
+  holdScreen(true);
   setPressed($('btnFlow'), true, 'Стоп');
   return true;
 }
@@ -223,6 +272,7 @@ $('fadeRange').oninput = (e) => { state.flow.fade = +e.target.value; $('fadeVal'
 $('fadeRange').onchange = flowChanged;
 $('holdRange').oninput = (e) => { state.flow.hold = +e.target.value; $('holdVal').textContent = state.flow.hold; };
 $('holdRange').onchange = flowChanged;
+$('flowWrite').onchange = (e) => { state.flowWrite = e.target.value; saveState(); };
 $('btnFlow').onclick = () => setMode(flow.running ? 'color' : 'flow');
 
 // ---- Огонёк -------------------------------------------------------------------------
@@ -313,6 +363,7 @@ function syncUi() {
   $('brRange').value = state.brightness; $('brVal').textContent = state.brightness;
   $('nightBr').value = state.night.brightness; $('nightBrVal').textContent = state.night.brightness;
   $('fadeRange').value = state.flow.fade; $('fadeVal').textContent = state.flow.fade;
+  $('flowWrite').value = state.flowWrite;
   $('holdRange').value = state.flow.hold; $('holdVal').textContent = state.flow.hold;
   $('fireFx').value = state.fire.fx; $('fireVariant').value = state.fire.variant;
   $('fireColor').value = state.fire.color;
