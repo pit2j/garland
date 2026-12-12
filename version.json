@@ -1,7 +1,15 @@
 {
-  "version": 14,
+  "version": 15,
   "apk": "https://github.com/pit2j/garland/releases/download/apk-latest/svetlyak.apk",
   "history": [
+    {
+      "v": 15,
+      "date": "2026-12-12",
+      "notes": [
+        "Исправлено «Bluetooth LE not initialized»: если при первом подключении не удалось включить Bluetooth (например, не дали разрешение), повторная попытка теперь настраивает его заново, а не падает",
+        "Понятная подсказка, если нет разрешения «Устройства поблизости» или Bluetooth выключен"
+      ]
+    },
     {
       "v": 14,
       "date": "2026-12-12",

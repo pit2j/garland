@@ -2,7 +2,7 @@
 // Без спаривания (bond): подключение идёт к GATT напрямую, системное спаривание
 // не нужно и делать его нельзя (после него связь рвалась).
 
-import { SERVICE, WRITE_CHAR, NOTIFY_CHAR, NAME_PREFIX, toHex } from './melk.js?v=14';
+import { SERVICE, WRITE_CHAR, NOTIFY_CHAR, NAME_PREFIX, toHex } from './melk.js?v=15';
 
 const isNative = () => !!(globalThis.Capacitor && globalThis.Capacitor.isNativePlatform && globalThis.Capacitor.isNativePlatform());
 const LAST_KEY = 'svetlyak.lastDevice.v1';        // адрес гирлянды, чтобы подключаться без поиска
@@ -11,6 +11,15 @@ const SVC = uuid16(SERVICE), WCH = uuid16(WRITE_CHAR), NCH = uuid16(NOTIFY_CHAR)
 
 const PROPS = ['broadcast', 'read', 'writeWithoutResponse', 'write', 'notify', 'indicate',
   'authenticatedSignedWrites', 'reliableWrite', 'writableAuxiliaries'];
+
+// Понятное сообщение, если Bluetooth в APK не удалось включить.
+export function nativeInitMessage(e) {
+  const text = String((e && e.message) || e);
+  if (/permission|denied|not granted/i.test(text))
+    return 'Нет разрешения «Устройства поблизости». Откройте Настройки → Приложения → Светляк → Разрешения и разрешите, затем нажмите «Подключить»';
+  if (/disabled|turned off|not enabled|enable/i.test(text)) return 'Bluetooth выключен: включите его и нажмите «Подключить»';
+  return `Не удалось включить Bluetooth: ${text}`;
+}
 
 export class MelkDevice extends EventTarget {
   constructor({ minIntervalMs = 50, writeMode = 'auto' } = {}) {
@@ -61,10 +70,17 @@ export class MelkDevice extends EventTarget {
 
   async _loadNative() {
     if (this._ble) return this._ble;
-    this._ble = (await import('./native-ble.js')).BleClient;
-    // androidNeverForLocation: разрешение на поиск без доступа к геолокации (Android 12+)
-    await this._ble.initialize({ androidNeverForLocation: true });
-    return this._ble;
+    const ble = (await import('./native-ble.js')).BleClient;
+    // Запоминаем объект только после успешной настройки: иначе после одного сбоя (например, не дали
+    // разрешение) настройка пропускалась бы, и все следующие попытки падали с «not initialized».
+    try {
+      // androidNeverForLocation: разрешение на поиск без доступа к геолокации (Android 12+)
+      await ble.initialize({ androidNeverForLocation: true });
+    } catch (e) {
+      throw new Error(nativeInitMessage(e));
+    }
+    this._ble = ble;
+    return ble;
   }
 
   async _read() {
