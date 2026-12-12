@@ -21,6 +21,18 @@ export class MelkDevice extends EventTarget {
     this.lastWrite = 0;
     this._manualDisconnect = false;
     this._onDisconnected = this._onDisconnected.bind(this);
+    this.keepAliveMs = 15000;          // после стольких мс тишины читаем FFF3, чтобы связь не рвалась
+    this._keepAliveTimer = null;
+  }
+
+  _startKeepAlive() {
+    clearInterval(this._keepAliveTimer);
+    this._keepAliveTimer = setInterval(async () => {
+      if (!this.connected || this.busy || this.queue.length) return;
+      if (performance.now() - this.lastWrite < this.keepAliveMs) return;
+      this.lastWrite = performance.now();
+      try { await this.writeChar.readValue(); } catch { /* обрыв обработает gattserverdisconnected */ }
+    }, 3000);
   }
 
   static supported() { return !!(navigator.bluetooth && navigator.bluetooth.requestDevice); }
@@ -70,6 +82,8 @@ export class MelkDevice extends EventTarget {
       catch (e) { this.log(`Подписка на FFF4 не удалась: ${e.message}`, 'err'); }
     }
     this._state('connected');
+    this.lastWrite = performance.now();
+    this._startKeepAlive();
     this._pump();
   }
 
@@ -80,6 +94,7 @@ export class MelkDevice extends EventTarget {
   }
 
   async _onDisconnected() {
+    clearInterval(this._keepAliveTimer);
     this.writeChar = null;
     this.notifyChar = null;
     this._state('disconnected');
