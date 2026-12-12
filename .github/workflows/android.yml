@@ -56,6 +56,14 @@ jobs:
       - name: Принять лицензии Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
+      # Ключ подписи создаётся при первой сборке и хранится в кэше GitHub Actions, не в репозитории.
+      # Тогда следующие APK подписаны тем же ключом и ставятся поверх установленного приложения.
+      - name: Постоянный ключ подписи
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore-v1
+
       - name: Сборка
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace
