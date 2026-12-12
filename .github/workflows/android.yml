@@ -64,9 +64,43 @@ jobs:
           path: ~/.android/debug.keystore
           key: debug-keystore-v1
 
+      # Maven Central часто отвечает 429 общим серверам GitHub. Берём его копию у Google
+      # и кэшируем скачанное, чтобы повторные сборки почти не ходили в сеть.
+      - name: Зеркало Maven Central
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/mirror.gradle <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def swap = { repos ->
+            repos.all { r ->
+              if (r instanceof MavenArtifactRepository && r.url.toString().contains('repo.maven.apache.org')) {
+                r.url = mirror
+              }
+            }
+          }
+          allprojects {
+            swap(buildscript.repositories)
+            swap(repositories)
+          }
+          GRADLE
+
+      - name: Кэш Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('package-lock.json', 'capacitor.config.json') }}
+          restore-keys: gradle-
+
       - name: Сборка
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        run: |
+          for i in 1 2 3; do
+            ./gradlew assembleDebug --no-daemon --stacktrace && exit 0
+            echo "Попытка $i не удалась, жду и повторяю"; sleep $((i * 30))
+          done
+          exit 1
 
       - name: Публикация в Releases
         env:
