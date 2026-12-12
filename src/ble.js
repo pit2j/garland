@@ -2,7 +2,7 @@
 // Без спаривания (bond): подключение идёт к GATT напрямую, системное спаривание
 // не нужно и делать его нельзя (после него связь рвалась).
 
-import { SERVICE, WRITE_CHAR, NOTIFY_CHAR, NAME_PREFIX, toHex } from './melk.js?v=13';
+import { SERVICE, WRITE_CHAR, NOTIFY_CHAR, NAME_PREFIX, toHex } from './melk.js?v=14';
 
 const isNative = () => !!(globalThis.Capacitor && globalThis.Capacitor.isNativePlatform && globalThis.Capacitor.isNativePlatform());
 const LAST_KEY = 'svetlyak.lastDevice.v1';        // адрес гирлянды, чтобы подключаться без поиска

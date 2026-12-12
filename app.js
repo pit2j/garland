@@ -1,12 +1,13 @@
 // Светляк — пульт для гирлянды MELK-OA10.
 // Команды выбраны по проверке на гирлянде (docs/protocol.md): питание A, цвет A, яркость A100.
 
-import { MelkDevice } from './src/ble.js?v=13';
-import * as M from './src/melk.js?v=13';
-import { Transition, hexToRgb, rgbToHex } from './src/animate.js?v=13';
-import { MicAnalyser } from './src/audio.js?v=13';
-import { notesBetween, parseApkVersion } from './src/update.js?v=13';
-import { MusicEngine, MUSIC_DEFAULTS, MUSIC_SCHEMA, MODES } from './src/music.js?v=13';
+import { MelkDevice } from './src/ble.js?v=14';
+import * as M from './src/melk.js?v=14';
+import { Transition, hexToRgb, rgbToHex } from './src/animate.js?v=14';
+import { MicAnalyser } from './src/audio.js?v=14';
+import { notesBetween, parseApkVersion } from './src/update.js?v=14';
+import { MusicEngine, MUSIC_DEFAULTS, MUSIC_SCHEMA, MODES } from './src/music.js?v=14';
+import { PreviewModel, specFrame, drawStrip, hexToRgb as pvHex, LEDS } from './src/preview.js?v=14';
 
 const $ = (id) => document.getElementById(id);
 const STATE_KEY = 'svetlyak.state.v1';
@@ -104,12 +105,15 @@ dev.addEventListener('state', (e) => {
     connecting: 'Подключение…', disconnected: 'Нет связи' }[s] || s;
   $('statusLine').textContent = text;
   $('statusLine').className = 'status ' + s;
+  document.body.dataset.link = s;
   $('btnConnect').textContent = s === 'connected' ? 'Отключить' : 'Подключить';
   $('btnConnect').classList.toggle('connected', s === 'connected');
 });
 
 let warnedOffline = false;
+const preview = new PreviewModel();
 function send(bytes, key, mode) {
+  preview.apply(bytes);
   if (!dev.connected) {
     if (!warnedOffline) { toast('Нет связи с гирляндой: нажмите «Подключить»'); warnedOffline = true; }
     return;
@@ -117,6 +121,38 @@ function send(bytes, key, mode) {
   warnedOffline = false;
   dev.send(bytes, key, mode);
 }
+
+// ---- Живые превью ----------------------------------------------------------------------
+// Огоньки на экране: вверху вся гирлянда (то, что уходит в неё), на кнопках эффектов и пресетов маленькие образцы.
+function presetSpec(p) {
+  if (p.mode === 'flow') return { kind: 'flow', colors: p.flow.colors, fade: p.flow.fade, hold: p.flow.hold };
+  if (p.mode === 'night') return { kind: 'color', rgb: pvHex((NIGHT_TONES.find((t) => t.id === p.night.tone) || NIGHT_TONES[0]).color) };
+  if (p.mode === 'fire') return p.fire.useColor ? { kind: 'color', rgb: pvHex(p.fire.color) } : { kind: 'effect', id: p.fire.fx };
+  if (p.mode === 'music') return { kind: 'music', mode: (p.music && p.music.mode) || 'auto', palette: p.music && p.music.palette };
+  return { kind: 'color', rgb: pvHex(p.color) };
+}
+const minis = new Map();                       // canvas -> spec или функция, которая его возвращает
+function registerMini(canvas, spec) { minis.set(canvas, spec); }
+
+const strip = $('strip');
+let lastNote = '', lastMiniDraw = 0;
+const t0 = performance.now();
+function previewTick(now) {
+  const t = (now - t0) / 1000;
+  if (strip.clientWidth) drawStrip(strip, preview.frame(t, LEDS), { rows: 5 });
+  const note = dev.connected || !preview.power ? preview.note : `Нет связи с гирляндой: показ только на экране. ${preview.note}`;
+  if (note !== lastNote) { lastNote = note; $('stripNote').textContent = note; }
+  if (now - lastMiniDraw > 66) {               // образцы обновляем реже: 15 кадров в секунду хватает
+    lastMiniDraw = now;
+    for (const [c, spec] of minis) {
+      if (!c.isConnected) { minis.delete(c); continue; }
+      drawStrip(c, specFrame(typeof spec === 'function' ? spec() : spec, t, 12), { rows: 1 });
+    }
+  }
+  requestAnimationFrame(previewTick);
+}
+requestAnimationFrame(previewTick);
+
 
 // Пока идут переливы, экран не гаснет: при погасшем экране Chrome замедляет таймеры и цвета скачут.
 let wakeLock = null;
@@ -323,10 +359,14 @@ function setFx(n, start = true) {
 for (const [n, name] of KNOWN_FX) {
   const b = document.createElement('button');
   b.className = 'small';
-  b.textContent = `${n} · ${name}`;
+  const mini = document.createElement('canvas'); mini.className = 'mini';
+  registerMini(mini, { kind: 'effect', id: n });
+  const label = document.createElement('span'); label.textContent = `${n} · ${name}`;
+  b.append(mini, label);
   b.onclick = () => setFx(n);
   $('fxKnown').appendChild(b);
 }
+registerMini($('fxPreview'), () => ({ kind: 'effect', id: state.fire.fx }));
 $('fireFx').onchange = (e) => setFx(e.target.value, state.mode === 'fire');
 $('fxPrev').onclick = () => setFx(state.fire.fx - 1);
 $('fxNext').onclick = () => setFx(state.fire.fx + 1);
@@ -537,7 +577,9 @@ function renderPresets() {
     li.innerHTML = `<button class="name"><span class="chip"></span><span></span></button>
       <button class="small" data-act="rename" aria-label="Переименовать">✎</button>
       <button class="small" data-act="del" aria-label="Удалить">🗑</button>`;
-    li.querySelector('.chip').style.background = presetChip(p);
+    const mini = document.createElement('canvas'); mini.className = 'mini chip';
+    registerMini(mini, presetSpec(p));
+    li.querySelector('.chip').replaceWith(mini);
     li.querySelector('.name span:last-child').textContent = `${p.name} · ${MODE_NAMES[p.mode] || p.mode}`;
     li.querySelector('.name').onclick = () => applyPreset(p);
     li.querySelector('[data-act=rename]').onclick = () => {
@@ -574,7 +616,7 @@ $('presetSave').onclick = () => {
 
 // ---- Обновления -----------------------------------------------------------------------------
 // APP_VERSION правит scripts/release.mjs. Новая версия приложения объявляется в version.json на сайте.
-const APP_VERSION = 13;
+const APP_VERSION = 14;
 const VERSION_URL = 'https://pit2j.github.io/garland/version.json';
 const RELEASE_API = 'https://api.github.com/repos/pit2j/garland/releases/tags/apk-latest';
 const IS_APK = !!(globalThis.Capacitor && globalThis.Capacitor.isNativePlatform && globalThis.Capacitor.isNativePlatform());

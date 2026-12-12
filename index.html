@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="app.css?v=13">
+<link rel="stylesheet" href="app.css?v=14">
 </head>
 <body>
 <header class="top">
@@ -26,6 +26,10 @@
   </div>
 </div>
 <p id="statusLine" class="status">Нет связи</p>
+<section class="live" aria-label="Предпросмотр гирлянды">
+  <canvas id="strip" class="strip"></canvas>
+  <p id="stripNote" class="hint"></p>
+</section>
 <p id="unsupported" class="warn" hidden>Этот браузер не поддерживает Web Bluetooth. Откройте в Chrome на Android.</p>
 
 <main>
@@ -149,6 +153,7 @@
       <button id="fxPrev" class="small" aria-label="Предыдущий">−1</button>
       <label>№ <input type="number" id="fireFx" min="0" max="212" value="0" class="num"></label>
       <button id="fxNext" class="small" aria-label="Следующий">+1</button>
+      <canvas id="fxPreview" class="mini wide" title="Примерный вид эффекта"></canvas>
       <label>Формат <select id="fireVariant">
         <option value="app">app</option><option value="glow">glow</option><option value="elk">elk</option>
       </select></label>
@@ -189,7 +194,7 @@
   </details>
 </main>
 
-<footer>Версия 13 · <a href="#" id="showNews">Что нового</a> · <a href="tools/probe.html">Зонд протокола</a> · <a href="https://github.com/pit2j/garland">Код</a></footer>
+<footer>Версия 14 · <a href="#" id="showNews">Что нового</a> · <a href="tools/probe.html">Зонд протокола</a> · <a href="https://github.com/pit2j/garland">Код</a></footer>
 <dialog id="whatsNew">
   <h2 id="newsTitle">Что нового</h2>
   <div id="newsBody"></div>
@@ -197,6 +202,6 @@
 </dialog>
 <div id="toast" class="toast" hidden></div>
 
-<script type="module" src="app.js?v=13"></script>
+<script type="module" src="app.js?v=14"></script>
 </body>
 </html>
