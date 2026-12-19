@@ -2,7 +2,7 @@
 // Без спаривания (bond): подключение идёт к GATT напрямую, системное спаривание
 // не нужно и делать его нельзя (после него связь рвалась).
 
-import { SERVICE, WRITE_CHAR, NOTIFY_CHAR, NAME_PREFIX, toHex } from './melk.js?v=15';
+import { SERVICE, WRITE_CHAR, NOTIFY_CHAR, NAME_PREFIX, toHex } from './melk.js?v=16';
 
 const isNative = () => !!(globalThis.Capacitor && globalThis.Capacitor.isNativePlatform && globalThis.Capacitor.isNativePlatform());
 const LAST_KEY = 'svetlyak.lastDevice.v1';        // адрес гирлянды, чтобы подключаться без поиска
@@ -51,11 +51,29 @@ export class MelkDevice extends EventTarget {
       this.lastWrite = performance.now();
       // Чтение FFF3 контроллер не считает признаком жизни: связь рвалась через ~30–40 с тишины.
       // Поэтому по возможности пишем: повтор последней команды питания состояние не меняет.
+      // Пишем «с ответом»: так видно, что гирлянда жива. Если контроллер перезагрузился (например, из-за плохого
+      // питания), а телефон об этом не узнал, запись не получит ответа. После двух неудач подряд переподключаемся.
       try {
-        if (this.keepAlivePacket) await this.writeNow(this.keepAlivePacket, 'noResponse');
-        else await this._read();
-      } catch { /* обрыв обработает gattserverdisconnected */ }
+        const ok = this.keepAlivePacket ? await this.writeNow(this.keepAlivePacket, 'withResponse') : (await this._read(), true);
+        this._kaFails = ok ? 0 : (this._kaFails || 0) + 1;
+      } catch { this._kaFails = (this._kaFails || 0) + 1; }
+      if (this._kaFails) this.lastWrite = performance.now() - this.keepAliveMs + 3000;   // повторить проверку через 3 с
+      if (this._kaFails >= 2) {
+        this._kaFails = 0;
+        this.log('Гирлянда не отвечает (возможно, перезагрузилась из-за питания): переподключаюсь', 'err');
+        this._dropLink();
+      }
     }, 3000);
+  }
+
+  // Принудительно рвём связь, которую считаем мёртвой, и запускаем обычное переподключение.
+  _dropLink() {
+    if (this.native) {
+      if (this._ble && this.device) this._ble.disconnect(this.device.id).catch(() => {});
+      this._onDisconnected();
+    } else if (this.device && this.device.gatt.connected) {
+      this.device.gatt.disconnect();
+    }
   }
 
   static supported() { return isNative() || !!(navigator.bluetooth && navigator.bluetooth.requestDevice); }
